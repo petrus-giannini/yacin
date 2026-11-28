@@ -26,7 +26,13 @@
     proxy: 'https://api.allorigins.win/raw?url={url}',
     // convertitore RSS -> JSON con CORS
     rssBridge: 'https://api.rss2json.com/v1/api.json?rss_url={url}',
+    // backend opzionale: JSON generato da GitHub Actions e pubblicato con la PWA
+    backendUrl: './data/',
+    backendOnly: true,              // se il backend è aggiornato, non interrogare le fonti dirette
+    backendMaxAgeMin: 90,
     sources: {
+      backend: true,
+      cyberwatch: false,            // ~4 MB: diretto solo se richiesto, il backend lo include
       ransomware: true,
       hibp: true,
       gdelt: true,
@@ -68,6 +74,7 @@
   /* ------------------------------------------------------------------ */
   let COUNTRIES = null;   // { ISO2: {code,name,it,lat,lon,region} }
   let NAME_INDEX = null;  // [ [regex, ISO2] ]
+  let ISO3 = {};          // ISO3 -> ISO2
   const ALIASES = {
     US: ['USA', 'U.S.', 'U.S', 'United States of America', 'America', 'American', 'Americans', 'Stati Uniti', 'statunitense', 'statunitensi', 'Pentagon', 'CISA', 'FBI', 'CIA', 'NSA'],
     GB: ['UK', 'U.K.', 'Britain', 'British', 'England', 'Scotland', 'Wales', 'Regno Unito', 'britannico', 'britannica', 'NHS'],
@@ -116,8 +123,10 @@
   function loadCountries(rows) {
     COUNTRIES = {};
     const pairs = [];
-    for (const [code, name, it, lat, lon, region] of rows) {
+    ISO3 = {};
+    for (const [code, name, it, lat, lon, region, cca3] of rows) {
       COUNTRIES[code] = { code, name, it, lat, lon, region };
+      if (cca3) ISO3[cca3] = code;
       pairs.push([name, code]);
       if (it && it !== name) pairs.push([it, code]);
     }
@@ -190,7 +199,7 @@
   async function getJSON(url, ms) {
     const t = withTimeout(ms || 25000);
     try {
-      const r = await fetch(url, { signal: t.signal, cache: 'no-store' });
+      const r = await (G.YACIN_FETCH || fetch)(url, { signal: t.signal, cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const txt = await r.text();
       try { return JSON.parse(txt); } catch (e) { throw new Error('risposta non JSON'); }
@@ -206,18 +215,18 @@
   /* Classificazione                                                     */
   /* ------------------------------------------------------------------ */
   const RX = {
-    incident: /\b(attack|attacked|attacks|cyberattack|cyber-attack|cyber attack|breach|breached|hack|hacked|hackers?|ransomware|leak|leaked|leaks|ddos|compromis\w*|stolen|theft|extort\w*|espionage|intrusion|outage|disrupt\w*|exfiltrat\w*|wiper|exposed|data of|malware|backdoor\w*|exploited|zero-day|0-day|phishing campaign|spyware|apt\d*|threat actor|attacco|attacchi|violazione|violato|furto|esfiltra\w*|riscatto|intrusione|hacker|data breach|cyber incident|incidente informatico)\b/i,
+    incident: /\b(attack|attacked|attacks|cyberattack|cyber-attack|cyber attack|breach|breached|hack|hacked|hackers?|ransomware|leak|leaked|leaks|ddos|compromis\w*|stolen|theft|extort\w*|espionage|intrusion|outage|disrupt\w*|exfiltrat\w*|wiper|exposed|data of|malware|backdoor\w*|exploited|zero-day|0-day|phishing campaign|spyware|apt\d*|threat actor|attacco|attacchi|violazione|violato|furto|esfiltra\w*|riscatto|intrusione|hacker|data breach|cyber incident|incidente informatico|cyberattaque\w*|piratage|pirat\w*|ran[çc]on\w*|fuite de donn|intrusion)\b/i,
     notIncident: /\b(how to|best |review|deal|discount|sale|webinar|podcast|guide|tutorial|top \d+|tips|sponsored|offerta|recensione|come fare|weekly recap|week in review|newsletter|career|hiring|funding round|raises \$|acquires|acquisition|launches|unveils|patch tuesday)\b/i,
-    ransomware: /\b(ransomware|ransom|extort\w*|lockbit|akira|qilin|blackcat|alphv|clop|cl0p|play ransomware|black basta|medusa|rhysida|scattered spider|riscatto|estorsione)\b/i,
-    breach: /\b(breach|breached|leak|leaked|leaks|exposed|stolen data|data of|records|customer data|personal data|exfiltrat\w*|violazione|dati personali|data theft|dump)\b/i,
-    ddos: /\b(ddos|denial[- ]of[- ]service|outage|knocked offline|disrupt\w*|downtime|interruzione|disservizio|noname057)\b/i,
+    ransomware: /\b(ransomware|ransom|extort\w*|lockbit|akira|qilin|blackcat|alphv|clop|cl0p|play ransomware|black basta|medusa|rhysida|scattered spider|riscatto|estorsione|ran[çc]on\w*|ran[çc]ongiciel\w*)\b/i,
+    breach: /\b(breach|breached|leak|leaked|leaks|exposed|stolen data|data of|records|customer data|personal data|exfiltrat\w*|violazione|dati personali|data theft|dump|fuite\w*|vol de donn|donn)\b/i,
+    ddos: /\b(ddos|denial[- ]of[- ]service|outage|knocked offline|disrupt\w*|downtime|interruzione|disservizio|noname057|perturb\w*|indisponib\w*)\b/i,
     espionage: /\b(espionage|spy|spies|spying|apt ?\d+|apt\b|nation[- ]state|state[- ]sponsored|state[- ]backed|volt typhoon|salt typhoon|typhoon|fancy bear|cozy bear|lazarus|sandworm|turla|kimsuky|mustang panda|manticore|spionaggio|cyberspionaggio)\b/i,
     supply: /\b(supply[- ]chain|npm package|pypi|malicious package|dependency|third[- ]party vendor|catena di fornitura)\b/i,
     destructive: /\b(wiper|sabotage|destructive|sabotaggio|distruttiv\w*)\b/i,
     exploit: /\b(zero-day|0-day|exploit\w*|vulnerabilit\w*|cve-\d{4}-\d+|actively exploited)\b/i,
     malware: /\b(malware|trojan|botnet|phishing|infostealer|stealer|backdoor\w*|spyware|rat\b|loader)\b/i,
-    critical: /\b(hospital\w*|health\w*|healthcare|medical|patients?|clinic\w*|energy|power grid|electric\w*|utility|utilities|water|pipeline|oil|gas|nuclear|government|ministry|military|defen[cs]e|army|navy|police|election\w*|parliament|telecom\w*|airport\w*|airline\w*|railway|rail|port|transport\w*|bank\w*|financial|stock exchange|central bank|cia|nsa|pentagon|ospedal\w*|sanit\w*|asl\b|ministero|governo|comune di|regione|difesa|esercito|polizia|energia|acqua|trasporti|banca|banche|infrastruttur\w* critic\w*)\b/i,
-    scale: /\b(millions?|billions?|nationwide|massive|major|largest|widespread|global outage|shut ?down|shuts down|halts?|halted|crippl\w*|paralyz\w*|all systems|milioni|miliardi|paralizz\w*|bloccat\w*|massiccio)\b/i,
+    critical: /\b(hospital\w*|health\w*|healthcare|medical|patients?|clinic\w*|energy|power grid|electric\w*|utility|utilities|water|pipeline|oil|gas|nuclear|government|ministry|military|defen[cs]e|army|navy|police|election\w*|parliament|telecom\w*|airport\w*|airline\w*|railway|rail|port|transport\w*|bank\w*|financial|stock exchange|central bank|cia|nsa|pentagon|ospedal\w*|sanit\w*|asl\b|ministero|governo|comune di|regione|difesa|esercito|polizia|energia|acqua|trasporti|banca|banche|infrastruttur\w* critic\w*|h[ôo]pita\w*|sant|minist|mairie|collectivit|gouvernement|arm[ée]e|universit)\b/i,
+    scale: /\b(millions?|billions?|nationwide|massive|major|largest|widespread|global outage|shut ?down|shuts down|halts?|halted|crippl\w*|paralyz\w*|all systems|milioni|miliardi|paralizz\w*|bloccat\w*|massiccio|paralys\w*|massive|grande ampleur)\b/i,
     advanced: /\b(zero-day|0-day|nation[- ]state|state[- ]sponsored|state[- ]backed|apt ?\d+|typhoon|lazarus|sandworm|wiper)\b/i,
     critSector: /\b(health|healthcare|hospital|medical|pharma\w*|government|public sector|energy|utilities|water|transport\w*|logistics|telecom\w*|financ\w*|bank\w*|defen[cs]e|education)\b/i
   };
@@ -260,6 +269,8 @@
 
   function finalize(inc) {
     const text = [inc.title, inc.summary].join(' ');
+    if (inc.ai && inc.ai.type && TYPES[inc.ai.type]) inc.type = inc.ai.type;
+    if (!inc.country && inc.ai && inc.ai.country) { inc.country = inc.ai.country; inc.countryHow = 'analisi AI'; }
     if (!inc.type) inc.type = detectType(text);
     if (!inc.country) {
       const c = countryFromText(inc.title) || countryFromText(inc.summary);
@@ -268,6 +279,11 @@
     if (inc.country && COUNTRIES && !COUNTRIES[inc.country]) inc.country = null;
     const k = classify(inc);
     inc.severity = k.severity; inc.reasons = k.reasons;
+    if (inc.ai && inc.ai.severity >= 1 && inc.ai.severity <= 5) { // valutazione del modello, se presente, prevale
+      inc.reasons = ['Valutazione AI: ' + inc.ai.severity + '/5' + (inc.ai.reason ? ' \u2014 ' + inc.ai.reason : ''),
+        'Stima a regole: ' + k.severity + '/5'].concat(k.reasons.map(r => '  ' + r));
+      inc.severity = inc.ai.severity;
+    }
     return inc;
   }
 
@@ -354,44 +370,54 @@
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-  async function fetchGdelt() {
+  function gdeltArticlesToIncidents(articles) {
     const out = [];
-    for (let i = 0; i < GDELT_QUERIES.length; i++) {
-      if (i) await sleep(6000); // GDELT: max 1 richiesta ogni 5 s
-      const cb = '__yacinGdelt' + i + '_' + Date.now();
-      const d = await jsonp(gdeltUrl(GDELT_QUERIES[i], cb), cb, 30000);
-      for (const a of (d && d.articles) || []) {
-        const title = stripHtml(a.title);
-        if (!RX.incident.test(title) || RX.notIncident.test(title)) continue;
-        const srcC = countryByName(a.sourcecountry);
-        const inc = {
-          id: 'gd-' + hash(a.url),
-          source: 'gdelt',
-          title,
-          summary: '',
-          url: a.url,
-          date: parseDate(a.seendate) || Date.now(),
-          country: null,
-          sector: '',
-          actor: '',
-          lang: a.language,
-          sources: [{ name: a.domain || 'GDELT', url: a.url }]
-        };
-        inc.country = countryFromText(title);
-        if (inc.country) inc.countryHow = 'testo';
-        else if (srcC) { inc.country = srcC; inc.countryHow = 'paese della testata'; }
-        out.push(finalize(inc));
-      }
+    for (const a of articles || []) {
+      const title = stripHtml(a.title);
+      if (!RX.incident.test(title) || RX.notIncident.test(title)) continue;
+      const srcC = countryByName(a.sourcecountry);
+      const inc = {
+        id: 'gd-' + hash(a.url),
+        source: 'gdelt',
+        title,
+        summary: '',
+        url: a.url,
+        date: parseDate(a.seendate) || Date.now(),
+        country: null,
+        sector: '',
+        actor: '',
+        lang: a.language,
+        sources: [{ name: a.domain || 'GDELT', url: a.url }]
+      };
+      inc.country = countryFromText(title);
+      if (inc.country) inc.countryHow = 'testo';
+      else if (srcC) { inc.country = srcC; inc.countryHow = 'paese della testata'; }
+      out.push(finalize(inc));
     }
     return out;
   }
 
-  // 4) Feed RSS di testate specializzate, tramite convertitore RSS->JSON con CORS
-  async function fetchFeed(cfg, feed) {
-    const d = await getJSON(viaProxy(cfg.rssBridge, feed.url), 25000);
-    if (d.status && d.status !== 'ok') throw new Error(d.message || 'feed non valido');
+  // opts.json=true: chiamata JSON normale (Node/backend); altrimenti JSONP (browser)
+  async function fetchGdelt(opts) {
     const out = [];
-    for (const it of d.items || []) {
+    for (let i = 0; i < GDELT_QUERIES.length; i++) {
+      if (i) await sleep(6000); // GDELT: max 1 richiesta ogni 5 s
+      let d;
+      if (opts && opts.json) d = await getJSON(gdeltUrl(GDELT_QUERIES[i], '').replace('format=jsonp&callback=', 'format=json&x='), 30000);
+      else {
+        const cb = '__yacinGdelt' + i + '_' + Date.now();
+        d = await jsonp(gdeltUrl(GDELT_QUERIES[i], cb), cb, 30000);
+      }
+      out.push(...gdeltArticlesToIncidents(d && d.articles));
+    }
+    return out;
+  }
+
+  // 4) Feed RSS di testate specializzate.
+  // items normalizzati: {title, link, guid, pubDate, description, categories[]}
+  function feedItemsToIncidents(feed, items) {
+    const out = [];
+    for (const it of items || []) {
       const title = stripHtml(it.title);
       const summary = clip(stripHtml(it.description || it.content), 600);
       const cats = (it.categories || []).join(' ');
@@ -410,6 +436,56 @@
       }));
     }
     return out;
+  }
+  // nel browser: tramite convertitore RSS->JSON con CORS
+  async function fetchFeed(cfg, feed) {
+    const d = await getJSON(viaProxy(cfg.rssBridge, feed.url), 25000);
+    if (d.status && d.status !== 'ok') throw new Error(d.message || 'feed non valido');
+    return feedItemsToIncidents(feed, d.items);
+  }
+
+  // 5) Cyberwatch (Casualtek) — attacchi riportati dai media, verificati a mano.
+  //    Dati CC BY-NC 4.0: uso non commerciale con attribuzione.
+  const CYBERWATCH_URL = 'https://raw.githubusercontent.com/Casualtek/Cyberwatch/main/cyberattacks.json';
+  function cyberwatchToIncidents(list, cfg) {
+    const since = Date.now() - cfg.lookbackDays * 864e5;
+    const out = [];
+    for (const a of list || []) {
+      const date = parseDate(a.added) || parseDate(a.date);
+      if (!date || date < since) continue;
+      const victim = stripHtml(a.victim) || '';
+      const c2 = a.country && ISO3[String(a.country).toUpperCase()];
+      out.push(finalize({
+        id: 'cw-' + hash((a.url || '') + '|' + victim),
+        source: 'cyberwatch',
+        title: victim ? victim + ' \u2014 ' + stripHtml(a.title) : stripHtml(a.title),
+        summary: clip(stripHtml(a.summary || a.description), 700),
+        url: a.url,
+        date,
+        attackDate: parseDate(a.date),
+        country: c2 || null,
+        countryHow: c2 ? 'fonte' : null,
+        sector: a.domain || '',
+        actor: '',
+        victim,
+        sources: [{ name: 'Cyberwatch (CC BY-NC 4.0)', url: a.url }]
+      }));
+    }
+    return out;
+  }
+  async function fetchCyberwatch(cfg) {
+    const d = await getJSON(CYBERWATCH_URL, 60000);
+    if (!Array.isArray(d)) throw new Error('formato inatteso');
+    return cyberwatchToIncidents(d, cfg);
+  }
+
+  // 6) Backend yacin: JSON prodotto da GitHub Actions (stessa origine della PWA)
+  async function fetchBackend(cfg, full) {
+    const base = cfg.backendUrl.endsWith('/') ? cfg.backendUrl : cfg.backendUrl + '/';
+    const d = await getJSON(base + (full ? 'incidents.json' : 'recent.json') + '?t=' + Math.floor(Date.now() / 60000), 30000);
+    if (!d || !Array.isArray(d.incidents)) throw new Error('formato inatteso');
+    for (const i of d.incidents) i._b = true;
+    return d;
   }
 
   /* ------------------------------------------------------------------ */
@@ -464,11 +540,17 @@
     const byId = new Map(existing.map(i => [i.id, i]));
     const since = Date.now() - cfg.lookbackDays * 864e5;
     const added = [];
-    const newsPool = existing.filter(i => (i.source === 'gdelt' || i.source === 'rss') && i.date > Date.now() - 3 * 864e5)
+    const newsPool = existing.filter(i => !i._b && (i.source === 'gdelt' || i.source === 'rss') && i.date > Date.now() - 3 * 864e5)
       .map(i => ({ i, t: tokens(i.title) }));
     for (const inc of incoming) {
       if (!inc || !inc.date || inc.date < since) continue;
       const prev = byId.get(inc.id);
+      if (inc._b) { // dal backend: già deduplicato e classificato, sostituisce la copia locale
+        inc.firstSeen = prev ? prev.firstSeen : Date.now();
+        byId.set(inc.id, inc);
+        if (!prev) added.push(inc);
+        continue;
+      }
       if (prev) { // aggiorna mantenendo le fonti accumulate
         inc.sources = mergeSources(prev.sources, inc.sources);
         inc.firstSeen = prev.firstSeen;
@@ -512,18 +594,39 @@
   async function refreshAll(opts) {
     opts = opts || {};
     const cfg = await getSettings();
-    const tasks = [];
-    if (cfg.sources.ransomware) tasks.push(['ransomware.live', () => fetchRansomware(cfg)]);
-    if (cfg.sources.hibp) tasks.push(['Have I Been Pwned', () => fetchHibp(cfg)]);
-    if (cfg.sources.rss) for (const f of cfg.feeds) if (f.on) tasks.push([f.name, () => fetchFeed(cfg, f)]);
-    if (cfg.sources.gdelt && opts.jsonp !== false) tasks.push(['GDELT', () => fetchGdelt()]);
-
     const status = {};
-    const results = await Promise.all(tasks.map(async ([name, fn]) => {
+    const results = [];
+    let useDirect = true;
+    if (cfg.sources.backend) {
+      const t0 = Date.now();
+      try {
+        const lastB = (await kvGet('backendSync')) || 0;
+        // archivio completo al primo uso o dopo una lunga assenza, altrimenti solo le ultime 72 ore
+        const full = Date.now() - lastB > 60 * 3600e3;
+        const d = await fetchBackend(cfg, full);
+        const age = (Date.now() - (d.generated || 0)) / 60000;
+        status['Backend yacin'] = { ok: true, n: d.incidents.length, ms: Date.now() - t0, at: Date.now(), generated: d.generated, stale: age > cfg.backendMaxAgeMin };
+        results.push(d.incidents);
+        await kvSet('backendSync', Date.now());
+        await kvSet('backendMeta', { generated: d.generated, status: d.status || {}, ai: d.ai || null });
+        if (cfg.backendOnly && age <= cfg.backendMaxAgeMin) useDirect = false;
+      } catch (e) {
+        status['Backend yacin'] = { ok: false, err: String(e.message || e), at: Date.now() };
+      }
+    }
+    const tasks = [];
+    if (useDirect) {
+      if (cfg.sources.ransomware) tasks.push(['ransomware.live', () => fetchRansomware(cfg)]);
+      if (cfg.sources.hibp) tasks.push(['Have I Been Pwned', () => fetchHibp(cfg)]);
+      if (cfg.sources.cyberwatch) tasks.push(['Cyberwatch', () => fetchCyberwatch(cfg)]);
+      if (cfg.sources.rss) for (const f of cfg.feeds) if (f.on) tasks.push([f.name, () => fetchFeed(cfg, f)]);
+      if (cfg.sources.gdelt && opts.jsonp !== false) tasks.push(['GDELT', () => fetchGdelt()]);
+    }
+    results.push(...await Promise.all(tasks.map(async ([name, fn]) => {
       const t0 = Date.now();
       try { const r = await fn(); status[name] = { ok: true, n: r.length, ms: Date.now() - t0, at: Date.now() }; return r; }
       catch (e) { status[name] = { ok: false, err: String(e.message || e), at: Date.now() }; return []; }
-    }));
+    })));
     const existing = (await kvGet('incidents')) || [];
     const firstRun = existing.length === 0 && !(await kvGet('initialized'));
     const { list, added } = merge(existing, results.flat(), cfg);
@@ -532,7 +635,18 @@
     await kvSet('lastRefresh', Date.now());
     if (firstRun) await kvSet('initialized', true);
     // al primo avvio lo storico non genera alert
-    return { list, added: firstRun ? [] : added, status, cfg };
+    return { list, added: firstRun ? [] : added, status, cfg, direct: useDirect };
+  }
+
+  // Ricalcola tipo/paese/gravità con le regole della versione corrente (non tocca i dati del backend)
+  function reclassify(list) {
+    for (const i of list) {
+      if (i._b) continue;
+      if (i.source === 'gdelt' || i.source === 'rss' || i.source === 'cyberwatch') i.type = null;
+      if (i.countryHow === 'testo') i.country = null;
+      finalize(i);
+    }
+    return list;
   }
 
   function alertText(inc) {
@@ -546,6 +660,12 @@
 
   G.YACIN = {
     DEFAULTS, SEVERITY, TYPES, loadCountries, countries: () => COUNTRIES,
-    refreshAll, kvGet, kvSet, getSettings, alertText, classify, finalize, clip, stripHtml
+    refreshAll, kvGet, kvSet, getSettings, alertText, classify, finalize, clip, stripHtml, reclassify,
+    // per il collector Node (scripts/collect.cjs)
+    internals: {
+      merge, parseDate, hash, countryFromText, getJSON,
+      fetchRansomware, fetchHibp, fetchGdelt, fetchCyberwatch,
+      feedItemsToIncidents, gdeltArticlesToIncidents, cyberwatchToIncidents, CYBERWATCH_URL
+    }
   };
 })(typeof self !== 'undefined' ? self : this);

@@ -16,7 +16,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
-  const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testata specializzata' };
+  const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testata specializzata', cyberwatch: 'Cyberwatch (Casualtek, CC BY-NC 4.0)' };
   const GLOBE_LIB = 'https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js';
   const GLOBE_IMG = 'https://unpkg.com/three-globe@2.45.6/example/img/';
 
@@ -274,7 +274,7 @@
     $('#d-body').innerHTML = `
       <div class="row"><span class="badge" style="--c:${sevColor(i.severity)}">${esc(Y.SEVERITY[i.severity].label.toUpperCase())} · ${i.severity}/5</span><span>${esc(Y.TYPES[i.type])}</span></div>
       <h2 id="d-title">${esc(i.title)}</h2>
-      ${i.summary ? `<p>${esc(i.summary)}</p>` : ''}
+      ${i.ai && i.ai.summary_it ? `<p>${esc(i.ai.summary_it)}</p>${i.summary ? `<details><summary>Testo originale della fonte</summary><p>${esc(i.summary)}</p></details>` : ''}` : (i.summary ? `<p>${esc(i.summary)}</p>` : '')}
       <dl class="kv">
         <dt>Paese</dt><dd>${c ? flag(c) + ' ' + esc(cName(c)) + (i.countryHow && i.countryHow !== 'fonte' ? ' <small>(dedotto da ' + esc(i.countryHow) + ')</small>' : '') : 'Non indicato'}</dd>
         ${i.victim ? `<dt>Vittima</dt><dd>${esc(i.victim)}</dd>` : ''}
@@ -283,7 +283,7 @@
         ${i.pwnCount ? `<dt>Account</dt><dd>${esc(i.pwnCount.toLocaleString('it-IT'))}</dd>` : ''}
         <dt>Pubblicato</dt><dd>${esc(fmtDate(i.date))}</dd>
         ${i.attackDate ? `<dt>Data dell'attacco</dt><dd>${esc(fmtDate(i.attackDate))}</dd>` : ''}
-        <dt>Origine dati</dt><dd>${esc(SRC_LABEL[i.source])}</dd>
+        <dt>Origine dati</dt><dd>${esc(SRC_LABEL[i.source] || i.source)}${i._b ? ' · tramite backend' : ''}</dd>
       </dl>
       <h3>Perché questa gravità</h3>
       <ul class="why">${(i.reasons || []).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
@@ -314,11 +314,18 @@
     const st = Object.values(state.status), ok = st.filter(s => s.ok).length;
     const dot = !st.length ? '#7d8a97' : ok === st.length ? '#7bd389' : ok ? '#f2c14e' : '#e5383b';
     $('#status').innerHTML = `<span class="dot" style="background:${dot}"></span>` +
-      (state.refreshing ? 'aggiornamento in corso…' : state.lastRefresh ? `agg. ${esc(ago(state.lastRefresh))} · ${ok}/${st.length} fonti` : 'mai aggiornato') +
+      (state.refreshing ? 'aggiornamento in corso…' : state.lastRefresh ? `agg. ${esc(ago(state.lastRefresh))} · ` +
+        (state.status['Backend yacin'] && state.status['Backend yacin'].ok ? `backend ${esc(ago(state.status['Backend yacin'].generated))}` : `${ok}/${st.length} fonti`) : 'mai aggiornato') +
       (navigator.onLine ? '' : ' · offline');
     $('#src-status').innerHTML = Object.entries(state.status).map(([n, s]) =>
-      `<tr><td>${esc(n)}</td><td class="${s.ok ? 'ok' : 'ko'}">${s.ok ? 'ok' : esc('errore: ' + s.err)}</td><td class="num">${s.ok ? s.n : '—'}</td><td class="time">${esc(new Date(s.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }))}</td></tr>`).join('') ||
+      `<tr><td>${esc(n)}</td><td class="${s.ok ? (s.stale ? 'ko' : 'ok') : 'ko'}">${s.ok ? (s.generated ? esc((s.stale ? 'non aggiornato: ' : 'ok, dati di ') + ago(s.generated)) : 'ok') : esc('errore: ' + s.err)}</td><td class="num">${s.ok ? s.n : '—'}</td><td class="time">${esc(new Date(s.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }))}</td></tr>`).join('') ||
       '<tr><td colspan="4">Nessun aggiornamento ancora eseguito.</td></tr>';
+    Y.kvGet('backendMeta').then(m => {
+      const el = $('#backend-sub'); if (!el) return;
+      if (!m || !m.status) { el.innerHTML = ''; return; }
+      el.innerHTML = '<tr><th colspan="4">Fonti interrogate dal backend' + (m.ai ? ' · arricchimento AI: ' + esc(m.ai) : '') + '</th></tr>' +
+        Object.entries(m.status).map(([n, s]) => `<tr><td>${esc(n)}</td><td class="${s.ok ? 'ok' : 'ko'}">${s.ok ? 'ok' : esc('errore: ' + s.err)}</td><td class="num">${s.ok ? s.n : '—'}</td><td class="time">${esc(new Date(s.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }))}</td></tr>`).join('');
+    }).catch(() => {});
   }
 
   /* ---------------- aggiornamento ---------------- */
@@ -383,7 +390,7 @@
       (periodicOk ? 'Aggiornamento in background attivo: con l’app chiusa il browser controlla le fonti a intervalli decisi da lui (di solito ogni poche ore); GDELT in background non viene interrogato.' :
         standalone ? 'Questo browser non concede l’aggiornamento in background: con l’app chiusa non arrivano alert.' :
           'Per gli alert ad app chiusa installala (Aggiungi a schermata Home) con Chrome o Edge su Android.') +
-      ' Notifiche push vere, istantanee, richiederebbero un server.';
+      ' Per alert immediati ad app chiusa usa il backend su GitHub Actions con ntfy (vedi DEPLOY.md).';
   }
 
   /* ---------------- impostazioni ---------------- */
@@ -391,11 +398,12 @@
   function renderSettings() {
     const c = state.cfg;
     $('#s-alertmin').innerHTML = [1, 2, 3, 4, 5].map(s => `<option value="${s}" ${c.alertMinSeverity === s ? 'selected' : ''}>${s === 1 ? 'Tutti gli incidenti' : 'Da ' + esc(Y.SEVERITY[s].label) + ' in su'}</option>`).join('');
-    const S = { ransomware: 'ransomware.live — rivendicazioni dei gruppi ransomware (via proxy)', hibp: 'Have I Been Pwned — violazioni di dati catalogate', gdelt: 'GDELT — stampa mondiale in inglese e italiano', rss: 'Feed RSS delle testate specializzate' };
+    const S = { backend: 'Backend yacin (GitHub Actions) — tutte le fonti, deduplicate e classificate sul server', cyberwatch: 'Cyberwatch — attacchi riportati dai media, verificati a mano (≈4 MB, diretto)', ransomware: 'ransomware.live — rivendicazioni dei gruppi ransomware (via proxy)', hibp: 'Have I Been Pwned — violazioni di dati catalogate', gdelt: 'GDELT — stampa mondiale in inglese e italiano', rss: 'Feed RSS delle testate specializzate' };
     $('#s-sources').innerHTML = Object.entries(S).map(([k, v]) => `<label class="check"><input type="checkbox" data-src="${k}" ${c.sources[k] ? 'checked' : ''}> ${esc(v)}</label>`).join('');
     $('#s-feeds').innerHTML = c.feeds.map((f, n) => `<li><input type="checkbox" data-feed="${n}" ${f.on ? 'checked' : ''} aria-label="Attiva ${esc(f.name)}"><span>${esc(f.name)}<br><small>${esc(f.url)}</small></span><button data-del="${n}">Rimuovi</button></li>`).join('');
     $('#s-refresh').value = c.refreshMin; $('#s-lookback').value = c.lookbackDays;
     $('#s-proxy').value = c.proxy; $('#s-bridge').value = c.rssBridge;
+    $('#s-backend').value = c.backendUrl; $('#s-backendonly').checked = !!c.backendOnly;
     $('#legend').innerHTML = [1, 2, 3, 4, 5].map(s => `<div style="--c:${sevColor(s)}"><b>${s}</b> ${esc(Y.SEVERITY[s].label)}</div>`).join('');
     alertNote();
   }
@@ -413,6 +421,8 @@
     };
     $('#s-save').onclick = async () => {
       const p = $('#s-proxy').value.trim(), b = $('#s-bridge').value.trim();
+      state.cfg.backendUrl = $('#s-backend').value.trim() || './data/';
+      state.cfg.backendOnly = $('#s-backendonly').checked;
       if ((p && !p.includes('{url}')) || !b.includes('{url}')) return toast('Proxy e convertitore devono contenere {url}.');
       Object.assign(state.cfg, {
         refreshMin: Math.max(5, Math.min(240, +$('#s-refresh').value || 10)),
@@ -462,7 +472,8 @@
     buildFilters(); bindSettings();
     try { Y.loadCountries(await (await fetch('countries.json')).json()); } catch (e) { toast('Elenco paesi non caricato.'); }
     state.cfg = await Y.getSettings();
-    state.all = (await Y.kvGet('incidents')) || [];
+    state.all = Y.reclassify((await Y.kvGet('incidents')) || []);
+    Y.kvSet('incidents', state.all).catch(() => {});
     state.status = (await Y.kvGet('status')) || {};
     state.lastRefresh = (await Y.kvGet('lastRefresh')) || 0;
     $('#btn-alert').setAttribute('aria-pressed', !!state.cfg.alertsEnabled && 'Notification' in window && Notification.permission === 'granted');

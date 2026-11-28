@@ -52,6 +52,7 @@
       <option value="hibp">Have I Been Pwned</option>
       <option value="gdelt">GDELT (stampa mondiale)</option>
       <option value="rss">Testate specializzate</option>
+      <option value="cyberwatch">Cyberwatch</option>
     </select>
     <select id="f-period" aria-label="Periodo">
       <option value="1">Ultime 24 ore</option>
@@ -92,7 +93,7 @@
 
   <section id="v-fonti" class="view settings" aria-label="Fonti e impostazioni" hidden>
     <h2>Stato delle fonti</h2>
-    <table class="srcs"><thead><tr><th>Fonte</th><th>Esito</th><th class="num">Elementi</th><th>Ora</th></tr></thead><tbody id="src-status"></tbody></table>
+    <table class="srcs"><thead><tr><th>Fonte</th><th>Esito</th><th class="num">Elementi</th><th>Ora</th></tr></thead><tbody id="src-status"></tbody><tbody id="backend-sub"></tbody></table>
 
     <h2>Alert</h2>
     <div class="form">
@@ -119,15 +120,17 @@
       <label>Conserva gli incidenti per (giorni)<input id="s-lookback" type="number" min="3" max="90" step="1"></label>
       <label>Proxy CORS per ransomware.live <small>({url} = indirizzo codificato)</small><input id="s-proxy" type="text" spellcheck="false"></label>
       <label>Convertitore RSS→JSON<input id="s-bridge" type="text" spellcheck="false"></label>
+      <label>Indirizzo del backend <small>(cartella con recent.json e incidents.json)</small><input id="s-backend" type="text" spellcheck="false"></label>
+      <label class="check"><input id="s-backendonly" type="checkbox"> Se il backend è aggiornato, non interrogare le fonti dirette</label>
       <div class="btns"><button id="s-save" class="btn primary">Salva impostazioni</button><button id="s-reset" class="btn">Ripristina predefiniti</button><button id="s-wipe" class="btn danger">Cancella dati locali</button></div>
     </div>
 
     <h2>Come viene stimata la gravità</h2>
     <div class="legend" id="legend"></div>
-    <p class="note">Il punteggio parte dal tipo di incidente (ransomware 3, wiper 4, spionaggio 3, supply chain 3, violazione dati 2, DDoS 2, malware 2, sfruttamento vulnerabilità 2, altro 2) e sale di un punto per settore critico o pubblico, segnali di larga scala o fermo dei servizi, zero-day o attore statale, dati sensibili, conferma da 3 o più fonti; per Have I Been Pwned conta anche il numero di account. Scende di un punto se la vittima non è identificata. Il risultato è compreso tra 1 e 5 ed è una stima automatica: ogni scheda mostra le regole che l'hanno prodotta.</p>
+    <p class="note">Il punteggio parte dal tipo di incidente (ransomware 3, wiper 4, spionaggio 3, supply chain 3, violazione dati 2, DDoS 2, malware 2, sfruttamento vulnerabilità 2, altro 2) e sale di un punto per settore critico o pubblico, segnali di larga scala o fermo dei servizi, zero-day o attore statale, dati sensibili, conferma da 3 o più fonti; per Have I Been Pwned conta anche il numero di account. Scende di un punto se la vittima non è identificata. Il risultato è compreso tra 1 e 5 ed è una stima automatica: ogni scheda mostra le regole che l'hanno prodotta. Se il backend usa l'arricchimento con Claude, la gravità proposta dal modello prevale e la stima a regole resta visibile nella scheda.</p>
 
     <h2>Informazioni</h2>
-    <p class="note">yacin gira interamente nel browser: nessun server proprio. I dati arrivano da <a href="https://www.ransomware.live/apidocs" target="_blank" rel="noopener">ransomware.live</a> (rivendicazioni sui leak site), <a href="https://haveibeenpwned.com/API/v3" target="_blank" rel="noopener">Have I Been Pwned</a> (catalogo delle violazioni), <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener">GDELT</a> (stampa mondiale) e dai feed delle testate elencate sopra. Le rivendicazioni dei gruppi ransomware non sono verificate. Software libero, licenza GNU GPL v3 o successiva.</p>
+    <p class="note">yacin gira interamente nel browser: nessun server proprio. I dati arrivano da <a href="https://www.ransomware.live/apidocs" target="_blank" rel="noopener">ransomware.live</a> (rivendicazioni sui leak site), <a href="https://haveibeenpwned.com/API/v3" target="_blank" rel="noopener">Have I Been Pwned</a> (catalogo delle violazioni), <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener">GDELT</a> (stampa mondiale), <a href="https://github.com/Casualtek/Cyberwatch" target="_blank" rel="noopener">Cyberwatch</a> di Casualtek (attacchi riportati dai media, dati CC BY-NC 4.0: solo uso non commerciale, con attribuzione) e dai feed delle testate elencate sopra. Se è configurato il backend su GitHub Actions, le fonti vengono interrogate lì e l'app legge un unico file JSON. Le rivendicazioni dei gruppi ransomware non sono verificate. Software libero, licenza GNU GPL v3 o successiva.</p>
   </section>
 </main>
 
