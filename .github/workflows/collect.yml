@@ -5,7 +5,7 @@ name: yacin collect & deploy
 on:
   schedule:
     # ogni 15 minuti, sfasato rispetto all'ora piena (meno ritardi di coda)
-    - cron: '7,22,37,52 * * * *'
+    - cron: '5,20,35,50 * * * *'
   push:
     branches: [main]
   workflow_dispatch:
