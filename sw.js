@@ -5,7 +5,7 @@
  */
 importScripts('./core.js');
 
-const CACHE = 'yacin-v6';
+const CACHE = 'yacin-v7';
 const SHELL = [
   './', './index.html', './app.js', './core.js', './style.css', './countries.json',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
@@ -35,30 +35,49 @@ self.addEventListener('activate', e => {
   })());
 });
 
+// Rete con tempo massimo: con connessione assente o "appesa" (Wi-Fi senza Internet,
+// segnale debole) non si resta in attesa indefinita.
+function timedFetch(req, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    fetch(req).then(r => { clearTimeout(t); resolve(r); }, err => { clearTimeout(t); reject(err); });
+  });
+}
+async function put(req, res) {
+  try { const c = await caches.open(CACHE); await c.put(req, res); } catch (e) { /* quota o richiesta non memorizzabile */ }
+}
+
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   const own = u.origin === self.location.origin;
   const cdn = /(^|\.)unpkg\.com$/.test(u.hostname);
   const tiles = /(^|\.)tile\.openstreetmap\.(org|fr)$|(^|\.)tile\.opentopomap\.org$|fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
-  if (own && u.pathname.includes('/data/')) { // dati del backend: rete, copia offline senza query string
+
+  if (own && u.pathname.includes('/data/')) {
+    // dati del backend: rete (max 8 s), altrimenti l'ultima copia salvata
     const key = new Request(u.origin + u.pathname);
-    e.respondWith(fetch(e.request).then(r => {
-      if (r.ok) { const cl = r.clone(); caches.open(CACHE).then(c => c.put(key, cl)); }
+    e.respondWith(timedFetch(e.request, 8000).then(r => {
+      if (r.ok) put(key, r.clone());
       return r;
-    }).catch(() => caches.match(key)));
-  } else if (own) { // rete prima (aggiornamenti), cache se offline
-    e.respondWith(fetch(e.request).then(r => {
-      if (r.ok) { const cl = r.clone(); caches.open(CACHE).then(c => c.put(e.request, cl)); }
-      return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html'))));
-  } else if (cdn || tiles) { // cache prima
-    e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => {
-      if (res.ok || res.type === 'opaque') { const cl = res.clone(); caches.open(CACHE).then(c => c.put(e.request, cl)); }
+    }).catch(async () => (await caches.match(key)) || Response.error()));
+  } else if (own) {
+    // app: subito dalla cache (avvio istantaneo anche offline), aggiornamento in background
+    e.respondWith((async () => {
+      const cached = await caches.match(e.request, { ignoreSearch: true }) ||
+        (e.request.mode === 'navigate' ? await caches.match('./index.html') : null);
+      const update = timedFetch(e.request, 10000).then(r => { if (r.ok) put(e.request, r.clone()); return r; });
+      if (cached) { e.waitUntil(update.catch(() => {})); return cached; }
+      return update.catch(() => Response.error());
+    })());
+  } else if (cdn || tiles) {
+    // librerie, caratteri e tasselli: cache, poi rete con tempo massimo
+    e.respondWith(caches.match(e.request).then(r => r || timedFetch(e.request, 8000).then(res => {
+      if (res.ok || res.type === 'opaque') put(e.request, res.clone());
       return res;
-    })));
+    }).catch(() => Response.error())));
   }
-  // API: sempre rete, nessuna intercettazione
+  // API esterne: sempre rete, nessuna intercettazione (hanno già un tempo massimo in core.js)
 });
 
 async function ensureCountries() {

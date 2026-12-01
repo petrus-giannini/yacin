@@ -17,6 +17,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
   const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testata specializzata', cyberwatch: 'Cyberwatch (Casualtek, CC BY-NC 4.0)' };
+  const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
   const GLOBE_LIB = 'https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js';
   const GLOBE_IMG = 'https://unpkg.com/three-globe@2.45.6/example/img/';
 
@@ -143,8 +144,22 @@
 
   /* ---------------- vista mappa (Leaflet) ---------------- */
   let map, mapLayer, mapGroups = [];
-  function renderMap(list) {
-    if (!window.L) { $('#map-meta').textContent = 'Libreria della mappa non disponibile (offline?).'; return; }
+  let leafletLoading;
+  function loadLeaflet() {
+    if (!leafletLoading) {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = LEAFLET + 'leaflet.css'; css.crossOrigin = '';
+      document.head.appendChild(css);
+      leafletLoading = loadScript(LEAFLET + 'leaflet.js').catch(e => { leafletLoading = null; throw e; });
+    }
+    return leafletLoading;
+  }
+  async function renderMap(list) {
+    if (!window.L) {
+      $('#map-meta').textContent = 'Caricamento della mappa…';
+      try { await loadLeaflet(); } catch (e) { $('#map-meta').textContent = 'Mappa non disponibile: la libreria non è ancora stata scaricata su questo dispositivo e sei offline. La lista funziona.'; return; }
+      if (state.view !== 'mappa') return;
+    }
     if (!map) {
       map = L.map('map', { worldCopyJump: true, zoomControl: true, minZoom: 2 }).setView([30, 10], 2);
       // Basemap libere, senza chiave API (dati © OpenStreetMap, ODbL)
@@ -187,7 +202,14 @@
   const gopt = { rotate: false, rings: false };
   try { Object.assign(gopt, JSON.parse(localStorage.getItem('yacin-globe') || '{}')); } catch (e) {}
   function loadScript(src) {
-    return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('download fallito')); document.head.appendChild(s); });
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      const t = setTimeout(() => rej(new Error('timeout')), 15000);
+      s.src = src; s.crossOrigin = '';
+      s.onload = () => { clearTimeout(t); res(); };
+      s.onerror = () => { clearTimeout(t); s.remove(); rej(new Error('download fallito')); };
+      document.head.appendChild(s);
+    });
   }
   const globeLive = () => state.view === 'globo' && !document.hidden;
   const globeContinuous = () => gopt.rotate || gopt.rings;
@@ -220,7 +242,7 @@
     if (!window.Globe) {
       if (!globeLoading) globeLoading = loadScript(GLOBE_LIB);
       $('#globe-meta').textContent = 'Caricamento del globo…';
-      try { await globeLoading; } catch (e) { $('#globe-meta').textContent = 'Libreria del globo non disponibile (offline?).'; return; }
+      try { await globeLoading; } catch (e) { globeLoading = null; $('#globe-meta').textContent = 'Globo non disponibile: la libreria non è ancora stata scaricata su questo dispositivo e sei offline. La lista funziona.'; return; }
     }
     if (!globe) {
       globe = new window.Globe(el, {
@@ -316,7 +338,7 @@
     $('#status').innerHTML = `<span class="dot" style="background:${dot}"></span>` +
       (state.refreshing ? 'aggiornamento in corso…' : state.lastRefresh ? `agg. ${esc(ago(state.lastRefresh))} · ` +
         (state.status['Backend yacin'] && state.status['Backend yacin'].ok ? `backend ${esc(ago(state.status['Backend yacin'].generated))}` : `${ok}/${st.length} fonti`) : 'mai aggiornato') +
-      (navigator.onLine ? '' : ' · offline');
+      (!navigator.onLine || state.netDown ? '<span class="offbadge">OFFLINE</span>' : '');
     $('#src-status').innerHTML = Object.entries(state.status).map(([n, s]) =>
       `<tr><td>${esc(n)}</td><td class="${s.ok ? (s.stale ? 'ko' : 'ok') : 'ko'}">${s.ok ? (s.generated ? esc((s.stale ? 'non aggiornato: ' : 'ok, dati di ') + ago(s.generated)) : 'ok') : esc('errore: ' + s.err)}</td><td class="num">${s.ok ? s.n : '—'}</td><td class="time">${esc(new Date(s.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }))}</td></tr>`).join('') ||
       '<tr><td colspan="4">Nessun aggiornamento ancora eseguito.</td></tr>';
@@ -328,13 +350,39 @@
     }).catch(() => {});
   }
 
+  /* ---------------- offline ---------------- */
+  let offlineShown = false;
+  function showOffline(reason) {
+    if (offlineShown) return;
+    offlineShown = true;
+    const n = state.all.length;
+    $('#off-title').textContent = reason === 'unreachable' ? 'Rete non raggiungibile' : 'Sei offline';
+    $('#off-text').textContent = (reason === 'unreachable'
+      ? 'Il dispositivo risulta connesso, ma nessuna fonte risponde (Wi-Fi senza Internet o segnale debole). '
+      : 'Nessuna connessione di rete. ') +
+      (n ? `Mostro l'archivio salvato su questo dispositivo: ${n} incidenti, aggiornato ${state.lastRefresh ? ago(state.lastRefresh) : 'in data sconosciuta'}. ` : 'Su questo dispositivo non ci sono ancora dati salvati: compariranno al primo aggiornamento riuscito. ') +
+      'Quando la rete torna, l\u2019app si aggiorna da sola. Mappa e globo funzionano solo se già aperti almeno una volta online.';
+    $('#offline-dlg').hidden = false;
+    $('#offline-dlg [data-offclose].btn').focus();
+  }
+  function hideOffline() { $('#offline-dlg').hidden = true; }
+  $('#offline-dlg').addEventListener('click', e => { if (e.target.closest('[data-offclose]')) hideOffline(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideOffline(); });
+  function backOnline() {
+    if (offlineShown) { offlineShown = false; hideOffline(); toast('Connessione ripristinata: aggiorno i dati.'); }
+  }
+
   /* ---------------- aggiornamento ---------------- */
   async function refresh(manual) {
-    if (state.refreshing || !navigator.onLine) { if (manual && !navigator.onLine) toast('Sei offline: mostro i dati salvati.'); return; }
-    state.refreshing = true; $('#btn-refresh').classList.add('spin'); renderStatus();
+    if (!navigator.onLine) { if (manual) { offlineShown = false; } showOffline('offline'); renderStatus(); return; }
+    if (state.refreshing) return;
+    state.refreshing = true; lastAttempt = Date.now(); $('#btn-refresh').classList.add('spin'); renderStatus();
     try {
       const r = await Y.refreshAll({ jsonp: true });
-      state.all = r.list; state.status = r.status; state.cfg = r.cfg; state.lastRefresh = Date.now();
+      state.all = r.list; state.status = r.status; state.cfg = r.cfg;
+      if (!r.anyOk) { state.netDown = true; if (manual) offlineShown = false; showOffline(navigator.onLine ? 'unreachable' : 'offline'); return; }
+      if (state.netDown) { state.netDown = false; backOnline(); }
+      state.lastRefresh = Date.now();
       if (r.added.length) {
         state.lastAddedIds = new Set(r.added.map(i => i.id));
         const top = r.added.slice().sort((a, b) => b.severity - a.severity)[0];
@@ -347,7 +395,12 @@
       state.refreshing = false; $('#btn-refresh').classList.remove('spin'); renderStatus(); render();
     }
   }
-  function due() { return Date.now() - state.lastRefresh >= (state.cfg.refreshMin || 10) * 60000; }
+  let lastAttempt = 0;
+  function due() {
+    // senza rete si ritenta al massimo ogni 2 minuti
+    if (state.netDown && Date.now() - lastAttempt < 120000) return false;
+    return Date.now() - state.lastRefresh >= (state.cfg.refreshMin || 10) * 60000;
+  }
 
   /* ---------------- alert ---------------- */
   async function alertNew(items) {
@@ -470,34 +523,49 @@
   /* ---------------- avvio ---------------- */
   async function start() {
     buildFilters(); bindSettings();
-    try { Y.loadCountries(await (await fetch('countries.json')).json()); } catch (e) { toast('Elenco paesi non caricato.'); }
-    state.cfg = await Y.getSettings();
-    state.all = Y.reclassify((await Y.kvGet('incidents')) || []);
-    Y.kvSet('incidents', state.all).catch(() => {});
-    state.status = (await Y.kvGet('status')) || {};
-    state.lastRefresh = (await Y.kvGet('lastRefresh')) || 0;
+    // 1) solo risorse locali (cache del service worker e IndexedDB): l'interfaccia compare subito
+    try {
+      const c = new AbortController(); const t = setTimeout(() => c.abort(), 5000);
+      Y.loadCountries(await (await fetch('countries.json', { signal: c.signal })).json()); clearTimeout(t);
+    } catch (e) { toast('Elenco paesi non disponibile: mappa e bandiere limitate.'); }
+    try {
+      state.cfg = await Y.getSettings();
+      state.all = Y.reclassify((await Y.kvGet('incidents')) || []);
+      Y.kvSet('incidents', state.all).catch(() => {});
+      state.status = (await Y.kvGet('status')) || {};
+      state.lastRefresh = (await Y.kvGet('lastRefresh')) || 0;
+    } catch (e) {
+      // archivio locale non disponibile (es. navigazione privata): si parte vuoti
+      state.cfg = state.cfg || JSON.parse(JSON.stringify(Y.DEFAULTS));
+    }
     $('#btn-alert').setAttribute('aria-pressed', !!state.cfg.alertsEnabled && 'Notification' in window && Notification.permission === 'granted');
 
     $('#btn-refresh').onclick = () => refresh(true);
     $('#btn-alert').onclick = () => setAlerts($('#btn-alert').getAttribute('aria-pressed') !== 'true');
     window.addEventListener('hashchange', route);
-    window.addEventListener('online', () => { renderStatus(); if (due()) refresh(); });
-    window.addEventListener('offline', renderStatus);
+    window.addEventListener('online', () => { state.netDown = false; renderStatus(); backOnline(); refresh(); });
+    window.addEventListener('offline', () => { renderStatus(); showOffline('offline'); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderStatus(); if (due()) refresh(); if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {}); } });
     setInterval(() => { renderStatus(); if (due()) refresh(); }, 60000);
 
+    route(); renderStatus();
+    const inc = new URLSearchParams(location.search).get('inc');
+    if (inc) openDetail(inc);
+
+    // 2) servizi in background: nessuno blocca l'interfaccia
     if ('serviceWorker' in navigator) {
-      try { await navigator.serviceWorker.register('sw.js'); } catch (e) { /* es. file:// */ }
       navigator.serviceWorker.addEventListener('message', async e => {
         if (e.data && e.data.type === 'refreshed') { state.all = (await Y.kvGet('incidents')) || []; render(); }
         if (e.data && e.data.type === 'open' && e.data.id) openDetail(e.data.id);
       });
-      if (state.cfg.alertsEnabled) registerPeriodic();
+      navigator.serviceWorker.register('sw.js')
+        .then(() => { if (state.cfg.alertsEnabled) registerPeriodic(); })
+        .catch(() => { /* es. file:// */ });
     }
-    route(); renderStatus();
-    const inc = new URLSearchParams(location.search).get('inc');
-    if (inc) openDetail(inc);
-    if (due()) refresh();
+
+    // 3) rete
+    if (!navigator.onLine) showOffline('offline');
+    else if (due()) refresh();
   }
   start();
 }

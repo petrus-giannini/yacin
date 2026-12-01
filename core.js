@@ -630,12 +630,13 @@
     const existing = (await kvGet('incidents')) || [];
     const firstRun = existing.length === 0 && !(await kvGet('initialized'));
     const { list, added } = merge(existing, results.flat(), cfg);
+    const anyOk = Object.values(status).some(x => x.ok);
     await kvSet('incidents', list);
     await kvSet('status', status);
-    await kvSet('lastRefresh', Date.now());
-    if (firstRun) await kvSet('initialized', true);
+    if (anyOk) await kvSet('lastRefresh', Date.now()); // nessuna fonte raggiunta: resta l'ora dell'ultimo aggiornamento riuscito
+    if (firstRun && anyOk) await kvSet('initialized', true);
     // al primo avvio lo storico non genera alert
-    return { list, added: firstRun ? [] : added, status, cfg, direct: useDirect };
+    return { list, added: firstRun ? [] : added, status, cfg, direct: useDirect, anyOk };
   }
 
   // Ricalcola tipo/paese/gravità con le regole della versione corrente (non tocca i dati del backend)
