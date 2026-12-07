@@ -44,6 +44,19 @@ jobs:
           fi
           ls -la state
 
+      - name: Recupera l'archivio storico (ramo history)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git ls-remote --exit-code --heads origin history >/dev/null 2>&1; then
+            git clone -q --depth 2 --branch history "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" history-repo
+          else
+            mkdir -p history-repo && git -C history-repo init -q -b history
+            git -C history-repo remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+          mkdir -p history-repo/history
+          ls history-repo/history | wc -l
+
       - name: Raccogli, arricchisci, notifica
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -56,7 +69,7 @@ jobs:
           NTFY_MAX: ${{ vars.NTFY_MAX }}
           APP_URL: ${{ vars.APP_URL }}
           YACIN_LOOKBACK_DAYS: ${{ vars.YACIN_LOOKBACK_DAYS }}
-        run: node scripts/collect.cjs --state state/incidents.json --out _site/data
+        run: node scripts/collect.cjs --state state/incidents.json --out _site/data --history history-repo/history --history-out _site/data/history
 
       - name: Salva l'archivio nel ramo data (un solo commit, nessuna storia)
         env:
@@ -70,10 +83,29 @@ jobs:
           git -c user.name="yacin-bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "archivio $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
 
+      - name: Salva l'archivio storico (un commit al giorno)
+        run: |
+          cd history-repo
+          printf '# Archivio storico yacin\n\nUn file NDJSON per mese in history/, un incidente per riga. Generato da GitHub Actions: non modificare a mano.\nSchema: vedi DATI.md nel ramo main.\n' > README.md
+          git add -A
+          if git diff --cached --quiet; then echo "nessuna modifica"; exit 0; fi
+          git config user.name "yacin-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          today=$(date -u +%F)
+          last=$(TZ=UTC git log -1 --format='%ad|%an' --date=format-local:%Y-%m-%d 2>/dev/null || true)
+          if [ "$last" = "${today}|yacin-bot" ] && [ "$(git rev-list --count HEAD)" -gt 1 ]; then
+            # stesso giorno: si aggiorna il commit del giorno (la storia cresce di un commit al giorno)
+            git commit -q --amend --date="$(date -u +%FT%TZ)" -m "storico ${today}"
+            git push -q --force-with-lease origin history
+          else
+            git commit -q -m "storico ${today}"
+            git push -q origin history
+          fi
+
       - name: Prepara il sito
         run: |
           cp index.html app.js core.js sw.js style.css manifest.webmanifest countries.json LICENSE _site/
-          cp -r icons _site/
+          cp -r icons storico _site/
 
       - name: Configura Pages
         uses: actions/configure-pages@v6

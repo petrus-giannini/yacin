@@ -5,7 +5,8 @@
  */
 importScripts('./core.js');
 
-const CACHE = 'yacin-v8';
+const CACHE = 'yacin-v9';
+const SCOPE = new URL(self.registration.scope).pathname; // es. /yacin/
 const SHELL = [
   './', './index.html', './app.js', './core.js', './style.css', './countries.json',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
@@ -61,14 +62,23 @@ self.addEventListener('fetch', e => {
       if (r.ok) put(key, r.clone());
       return r;
     }).catch(async () => (await caches.match(key)) || Response.error()));
+  } else if (own && u.pathname.startsWith(SCOPE + 'storico/')) {
+    // l'app storico ha il suo service worker: qui nessuna intercettazione
+    return;
   } else if (own) {
-    // app: subito dalla cache (avvio istantaneo anche offline), aggiornamento in background
+    // app: subito dalla cache (avvio istantaneo anche offline), aggiornamento in background.
+    // La pagina dell'app sostituisce una navigazione solo per l'indirizzo dell'app stessa e solo senza rete:
+    // mai per altri percorsi (es. una pagina che sul server non esiste).
+    const isApp = u.pathname === SCOPE || u.pathname === SCOPE + 'index.html';
     e.respondWith((async () => {
-      const cached = await caches.match(e.request, { ignoreSearch: true }) ||
-        (e.request.mode === 'navigate' ? await caches.match('./index.html') : null);
+      const cached = await caches.match(e.request, { ignoreSearch: true });
       const update = timedFetch(e.request, 10000).then(r => { if (r.ok) put(e.request, r.clone()); return r; });
       if (cached) { e.waitUntil(update.catch(() => {})); return cached; }
-      return update.catch(() => Response.error());
+      try { return await update; }
+      catch (err) {
+        if (e.request.mode === 'navigate' && isApp) return (await caches.match('./index.html')) || Response.error();
+        return Response.error();
+      }
     })());
   } else if (cdn || tiles) {
     // librerie, caratteri e tasselli: cache, poi rete con tempo massimo
