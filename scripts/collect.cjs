@@ -5,6 +5,7 @@
  * incidenti con Claude, invia gli alert via ntfy e scrive data/incidents.json e data/recent.json.
  *
  * Uso: node scripts/collect.cjs --state <archivio-precedente.json> --out <cartella>
+ *        [--history <cartella NDJSON del ramo history> --history-out <cartella pubblicata>]
  *
  * Variabili d'ambiente (tutte facoltative):
  *   ANTHROPIC_API_KEY   abilita l'arricchimento con Claude
@@ -35,6 +36,9 @@ const env = process.env;
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') ? a.concat([[v.slice(2), arr[i + 1]]]) : a), []));
 const OUT = args.out || 'data';
 const STATE = args.state || '';
+const HISTORY = args.history || '';
+const HISTORY_OUT = args['history-out'] || '';
+const H = require('./history.cjs');
 const UA = 'yacin-collector/1.0 (+https://github.com/' + (env.GITHUB_REPOSITORY || 'yacin') + ')';
 
 // tutte le richieste del core passano di qui: User-Agent esplicito
@@ -47,6 +51,9 @@ const cfg = Object.assign({}, Y.DEFAULTS, {
   proxy: '',               // dal runner niente proxy: le fonti sono raggiungibili direttamente
   lookbackDays: +env.YACIN_LOOKBACK_DAYS || 30
 });
+// le fonti con uno storico completo (HIBP, Cyberwatch) vengono lette per intero: l'archivio storico
+// le conserva tutte, quello dei 30 giorni le filtra in merge()
+const cfgAll = Object.assign({}, cfg, { lookbackDays: 36500 });
 
 /* ------------------------------ RSS/Atom ------------------------------ */
 const decodeCdata = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
@@ -79,12 +86,12 @@ async function fetchText(url, ms) {
     const r = await globalThis.YACIN_FETCH(url, { signal: c.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.text();
-  } catch (e) { throw new Error(e.name === 'AbortError' ? 'timeout' : (e.message || String(e))); } finally { clearTimeout(t); }
+  } catch (e) { throw new Error(e.name === 'AbortError' ? 'timeout' : (e.message || String(e)) + (e.cause && e.cause.code ? ' (' + e.cause.code + ')' : '')); } finally { clearTimeout(t); }
 }
 async function fetchFeedXml(feed) {
   const xml = await fetchText(feed.url, 30000);
   const items = parseFeed(xml);
-  if (!items.length) throw new Error('nessun elemento nel feed');
+  if (!items.length) throw new Error('nessun elemento nel feed; inizio risposta: ' + JSON.stringify(xml.slice(0, 80)));
   // RFC 822 (pubDate) -> Date.parse lo gestisce; normalizziamo in ISO
   for (const it of items) { const t = Date.parse(it.pubDate); if (!isNaN(t)) it.pubDate = new Date(t).toISOString(); }
   return I.feedItemsToIncidents(feed, items);
@@ -195,8 +202,8 @@ async function main() {
 
   const tasks = [
     ['ransomware.live', () => I.fetchRansomware(cfg)],
-    ['Have I Been Pwned', () => I.fetchHibp(cfg)],
-    ['Cyberwatch', () => I.fetchCyberwatch(cfg)],
+    ['Have I Been Pwned', () => I.fetchHibp(cfgAll)],
+    ['Cyberwatch', () => I.fetchCyberwatch(cfgAll)],
     ['GDELT', () => I.fetchGdelt({ json: true })],
     ...cfg.feeds.filter(f => f.on).map(f => [f.name, () => fetchFeedXml(f)])
   ];
@@ -220,6 +227,17 @@ async function main() {
   const newOnes = added.filter(i => !(i.ai && i.ai.incident === false));
 
   const sent = firstRun ? 0 : await ntfy(newOnes);
+
+  // archivio storico permanente: tutto ciò che è stato raccolto, con le valutazioni più recenti
+  let hist = null;
+  if (HISTORY) {
+    const all = new Map();
+    for (const i of results.flat()) all.set(i.id, i);
+    for (const i of list) all.set(i.id, i); // versione arricchita (AI, fonti unite)
+    hist = H.update(HISTORY, [...all.values()], Y);
+    if (HISTORY_OUT) H.writeDerived(hist.byId, HISTORY_OUT, Y, { status });
+    console.log(`storico: ${hist.total} record · nuovi ${hist.inserted} · aggiornati ${hist.changed} · mesi riscritti ${hist.months}`);
+  }
 
   for (const i of incidents) { delete i._b; delete i.firstSeen; }
   const now = Date.now();

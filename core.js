@@ -196,17 +196,28 @@
     return { signal: c.signal, done: () => clearTimeout(id) };
   }
 
+  // Un nuovo tentativo per errori di rete transitori e per 429/5xx (attesa più lunga sui 429)
   async function getJSON(url, ms) {
-    const t = withTimeout(ms || 25000);
-    try {
-      const r = await (G.YACIN_FETCH || fetch)(url, { signal: t.signal, cache: 'no-store' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const txt = await r.text();
-      try { return JSON.parse(txt); } catch (e) { throw new Error('risposta non JSON'); }
-    } catch (e) {
-      if (e.name === 'AbortError') throw new Error('timeout');
-      throw e;
-    } finally { t.done(); }
+    for (let attempt = 0; ; attempt++) {
+      const t = withTimeout(ms || 25000);
+      try {
+        const r = await (G.YACIN_FETCH || fetch)(url, { signal: t.signal, cache: 'no-store' });
+        if (!r.ok) {
+          const err = new Error('HTTP ' + r.status);
+          err.retry = r.status === 429 || r.status >= 500;
+          err.wait = r.status === 429 ? 10000 : 3000;
+          throw err;
+        }
+        const txt = await r.text();
+        try { return JSON.parse(txt); } catch (e) { throw new Error('risposta non JSON: ' + txt.slice(0, 80).replace(/\s+/g, ' ')); }
+      } catch (e) {
+        const timeout = e.name === 'AbortError';
+        const netErr = e instanceof TypeError; // "fetch failed" / "Failed to fetch"
+        const msg = timeout ? 'timeout' : (e.message || String(e)) + (e.cause && e.cause.code ? ' (' + e.cause.code + ')' : '');
+        if (attempt === 0 && (netErr || e.retry)) { await sleep(e.wait || 3000); continue; }
+        throw new Error(msg);
+      } finally { t.done(); }
+    }
   }
 
   const viaProxy = (tpl, url) => tpl ? tpl.replace('{url}', encodeURIComponent(url)) : url;

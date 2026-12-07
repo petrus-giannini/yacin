@@ -9,6 +9,8 @@ Licenza: GNU GPL v3 o successiva (`GPL-3.0-or-later`), vedi `LICENSE`.
 - **Con backend (consigliato):** un workflow di GitHub Actions ogni 15 minuti interroga le fonti, mantiene l'archivio nel ramo `data`, opzionalmente arricchisce i nuovi incidenti con Claude e invia alert via ntfy, e pubblica su GitHub Pages la PWA insieme a `data/recent.json` e `data/incidents.json`. Tutti i dispositivi vedono lo stesso archivio. Guida: **[DEPLOY.md](DEPLOY.md)**.
 - **Senza backend:** la PWA interroga da sola le fonti elencate sotto, con un archivio separato per ogni dispositivo. È anche la modalità di riserva quando il backend non risponde.
 
+- **Archivio storico permanente:** ogni incidente raccolto resta nel ramo `history` (NDJSON mensile) e viene pubblicato in formato colonnare e CSV. L'app **storico** (`storico/`) ne fa grafici, mappe, confronti e approfondimenti. Formato: **[DATI.md](DATI.md)**.
+
 ## Fonti
 
 | Fonte | Contenuto | Accesso dal browser |
@@ -54,4 +56,4 @@ Il proxy CORS e il convertitore RSS sono servizi pubblici gratuiti di terzi: ved
 
 ## File
 
-`index.html`, `style.css`, `app.js` (interfaccia), `core.js` (sorgenti, normalizzazione, gravità, IndexedDB; condiviso con service worker e collector), `scripts/collect.cjs` (collector Node per Actions), `.github/workflows/collect.yml`, `sw.js`, `manifest.webmanifest`, `countries.json` (centroidi e nomi IT/EN da `world-countries`, ODbL), `icons/`.
+`index.html`, `style.css`, `app.js` (interfaccia), `core.js` (sorgenti, normalizzazione, gravità, IndexedDB; condiviso con service worker e collector), `scripts/collect.cjs` (collector Node per Actions), `scripts/history.cjs` (archivio storico), `storico/` (PWA di analisi: Observable Plot, d3, topojson), `.github/workflows/collect.yml`, `sw.js`, `manifest.webmanifest`, `countries.json` (centroidi e nomi IT/EN da `world-countries`, ODbL), `icons/`.

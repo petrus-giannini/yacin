@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<!--
+  yacin storico — analisi dell'archivio storico degli incidenti informatici
+  Copyright (C) 2026 Pietro
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Grafici e approfondimenti sull'archivio storico di yacin">
+<title>yacin storico</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="../icons/icon.svg" alt="" width="28" height="28">
+    <div>
+      <h1>Storico degli incidenti</h1>
+      <p id="meta" class="sub">Caricamento dell'archivio…</p>
+    </div>
+  </div>
+  <nav class="links">
+    <a href="../index.html#lista" class="btn ghost">Notizie in tempo reale</a>
+    <a id="csv-all" class="btn ghost" href="../data/history/yacin-history.csv" download>CSV completo</a>
+  </nav>
+</header>
+
+<section class="filters" aria-label="Filtri, valgono per tutta la pagina">
+  <div class="frow">
+    <label class="f">Periodo
+      <select id="f-period">
+        <option value="30">Ultimi 30 giorni</option>
+        <option value="90">Ultimi 90 giorni</option>
+        <option value="182">Ultimi 6 mesi</option>
+        <option value="365" selected>Ultimi 12 mesi</option>
+        <option value="ytd">Anno in corso</option>
+        <option value="all">Tutto l'archivio</option>
+        <option value="custom">Personalizzato…</option>
+      </select>
+    </label>
+    <span id="custom-range" class="custom" hidden>
+      <label class="f">Dal<input id="f-from" type="date"></label>
+      <label class="f">Al<input id="f-to" type="date"></label>
+    </span>
+    <div class="f sevs" role="group" aria-label="Gravità">
+      <span class="lbl">Gravità</span>
+      <div id="f-sev" class="chips"></div>
+    </div>
+    <label class="f">Tipo<select id="f-type"><option value="">Tutti</option></select></label>
+    <label class="f">Fonte<select id="f-src"><option value="">Tutte</option></select></label>
+    <label class="f">Paese<input id="f-country" list="dl-country" placeholder="Tutti" autocomplete="off"></label>
+    <label class="f">Gruppo / attore<input id="f-actor" list="dl-actor" placeholder="Tutti" autocomplete="off"></label>
+    <label class="f">Settore<input id="f-sector" list="dl-sector" placeholder="Tutti" autocomplete="off"></label>
+    <label class="f grow">Cerca nei titoli<input id="f-q" type="search" placeholder="es. ospedale, Lazarus…" autocomplete="off"></label>
+    <button id="f-reset" class="btn ghost" type="button">Azzera filtri</button>
+  </div>
+  <datalist id="dl-country"></datalist><datalist id="dl-actor"></datalist><datalist id="dl-sector"></datalist>
+  <p id="active" class="active" aria-live="polite"></p>
+</section>
+
+<main id="main">
+  <section class="kpis" id="kpis" aria-label="Indicatori del periodo"></section>
+
+  <section class="card wide" aria-labelledby="h-trend">
+    <div class="card-h">
+      <div><h2 id="h-trend">Andamento</h2><p class="sub" id="trend-sub"></p></div>
+      <div class="seg" role="group" aria-label="Colore per">
+        <button type="button" data-color="sev" aria-pressed="true">Gravità</button>
+        <button type="button" data-color="type" aria-pressed="false">Tipo</button>
+      </div>
+      <label class="f inline">Intervallo<select id="f-gran"><option value="auto">Automatico</option><option value="day">Giorno</option><option value="week">Settimana</option><option value="month">Mese</option></select></label>
+    </div>
+    <div class="chart" id="c-trend"></div>
+    <p class="sub" id="cover"></p>
+    <details class="tbl"><summary>Tabella</summary><div id="t-trend"></div></details>
+  </section>
+
+  <section class="card wide" aria-labelledby="h-ins">
+    <div class="card-h"><div><h2 id="h-ins">Approfondimenti</h2><p class="sub">Confronti automatici con il periodo precedente di pari durata. Tocca un elemento per filtrare.</p></div></div>
+    <ul class="insights" id="insights"></ul>
+  </section>
+
+  <div class="grid">
+    <section class="card" aria-labelledby="h-type">
+      <div class="card-h"><div><h2 id="h-type">Per tipo</h2><p class="sub">Tocca una barra per filtrare</p></div></div>
+      <div class="chart" id="c-type"></div>
+      <details class="tbl"><summary>Tabella</summary><div id="t-type"></div></details>
+    </section>
+    <section class="card" aria-labelledby="h-src">
+      <div class="card-h"><div><h2 id="h-src">Per fonte</h2><p class="sub">Da dove arrivano i dati</p></div></div>
+      <div class="chart" id="c-src"></div>
+      <details class="tbl"><summary>Tabella</summary><div id="t-src"></div></details>
+    </section>
+  </div>
+
+  <section class="card wide" aria-labelledby="h-map">
+    <div class="card-h"><div><h2 id="h-map">Paesi colpiti</h2><p class="sub" id="map-sub"></p></div></div>
+    <div class="mapgrid">
+      <div class="chart" id="c-map"></div>
+      <div class="chart" id="c-country"></div>
+    </div>
+    <details class="tbl"><summary>Tabella</summary><div id="t-country"></div></details>
+  </section>
+
+  <div class="grid">
+    <section class="card" aria-labelledby="h-actor">
+      <div class="card-h"><div><h2 id="h-actor">Gruppi più attivi</h2><p class="sub">Rivendicazioni ransomware e attori nominati</p></div></div>
+      <div class="chart" id="c-actor"></div>
+      <details class="tbl"><summary>Tabella</summary><div id="t-actor"></div></details>
+    </section>
+    <section class="card" aria-labelledby="h-sector">
+      <div class="card-h"><div><h2 id="h-sector">Settori</h2><p class="sub">Dove la fonte indica il settore della vittima</p></div></div>
+      <div class="chart" id="c-sector"></div>
+      <details class="tbl"><summary>Tabella</summary><div id="t-sector"></div></details>
+    </section>
+  </div>
+
+  <section class="card wide" aria-labelledby="h-cal">
+    <div class="card-h"><div><h2 id="h-cal">Calendario</h2><p class="sub" id="cal-sub"></p></div></div>
+    <div class="chart" id="c-cal"></div>
+    <details class="tbl"><summary>Tabella</summary><div id="t-cal"></div></details>
+  </section>
+
+  <section class="card wide" aria-labelledby="h-list">
+    <div class="card-h">
+      <div><h2 id="h-list">Incidenti</h2><p class="sub" id="list-sub"></p></div>
+      <div class="btns"><button id="dl-filtered" class="btn" type="button">Scarica CSV filtrato</button></div>
+    </div>
+    <div class="scroll"><table class="list stack" id="list"><thead><tr><th>Data</th><th>Gravità</th><th>Tipo</th><th>Paese</th><th>Incidente</th></tr></thead><tbody></tbody></table></div>
+    <button id="more" class="btn more" type="button" hidden>Mostra altri</button>
+  </section>
+
+  <footer class="foot">
+    <p>Dati: ransomware.live, Have I Been Pwned, GDELT, testate specializzate, <a href="https://github.com/Casualtek/Cyberwatch" target="_blank" rel="noopener">Cyberwatch</a> di Casualtek (CC BY-NC 4.0, solo uso non commerciale). La gravità è una stima automatica (regole o Claude); le rivendicazioni ransomware non sono verificate. Le date sono quelle di pubblicazione o scoperta, non dell'attacco. Software libero GPL-3.0-or-later.</p>
+  </footer>
+</main>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-bg" data-close></div>
+  <article class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="d-title">
+    <button class="close" data-close aria-label="Chiudi">×</button>
+    <div id="d-body"></div>
+  </article>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- d3, Plot e topojson vengono caricati da app.js con un tempo massimo: senza rete la pagina parte lo stesso -->
+<script src="app.js" defer></script>
+</body>
+</html>
