@@ -5,7 +5,7 @@
  */
 importScripts('./core.js');
 
-const CACHE = 'yacin-v9';
+const CACHE = 'yacin-v10';
 const SCOPE = new URL(self.registration.scope).pathname; // es. /yacin/
 const SHELL = [
   './', './index.html', './app.js', './core.js', './style.css', './countries.json',
@@ -31,7 +31,8 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    // solo le proprie versioni precedenti: la stessa origine ospita anche yacin storico e altre app
+    for (const k of await caches.keys()) if (k.startsWith('yacin-v') && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
   })());
 });
