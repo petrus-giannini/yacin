@@ -19,13 +19,20 @@ Licenza: GNU GPL v3 o successiva (`GPL-3.0-or-later`), vedi `LICENSE`.
 | Have I Been Pwned `/api/v3/breaches` | violazioni di dati catalogate (account, tipi di dati) | CORS nativo, senza chiave |
 | GDELT DOC 2.0 | stampa mondiale (EN + IT), ultimi 3 giorni | JSONP (nessun CORS); max 1 richiesta ogni 5 s |
 | Cyberwatch di Casualtek (`cyberattacks.json`) | attacchi riportati dai media in tutto il mondo, verificati a mano, con paese e sintesi | GitHub raw (CORS); ~4 MB, quindi letto dal backend. Licenza **CC BY-NC 4.0** |
+| ransomNews, progetto RedACT (`api/v1/anno/AAAA.json`, `press.json`) | rivendicazioni contro organizzazioni **italiane** dal 2020 e incidenti riportati dalla stampa, con **provincia e regione** | CORS aperto, senza chiave. Dati liberi, **citare la fonte** ransomNews (<https://ransomnews.online/>) |
 | Feed RSS (BleepingComputer, The Hacker News, The Record, DataBreaches.net, Security Affairs, Red Hot Cyber; altri aggiungibili) | notizie specializzate | via `api.rss2json.com` (CORS) |
 
 Gli articoli che non descrivono un incidente (offerte, guide, recensioni…) vengono scartati. La stessa notizia da più testate viene unita in un solo incidente con più fonti (somiglianza dei titoli), e conta come conferma nella gravità.
 
+ransomware.live e ransomNews seguono gli stessi leak site: una rivendicazione presente in entrambe diventa un solo incidente (stesso gruppo, stessa vittima per nome o dominio, date entro 10 giorni), che prende da ransomNews provincia e regione. Le notizie di stampa di ransomNews si uniscono allo stesso modo alle rivendicazioni e a Cyberwatch (entro 45 giorni). I casi di ransomNews più vecchi di 7 giorni entrano in elenco senza alert.
+
+Test: `node --test`.
+
 ## Modello unificato
 
-`id, source, title, summary, url, date, attackDate, country (ISO2), countryHow, sector, actor, victim, type, severity, reasons[], sources[]`
+`id, source, title, summary, url, date, attackDate, country (ISO2), countryHow, province, region, sector, actor, victim, site, dataGb, confirmed, type, severity, reasons[], sources[]`
+
+`province`, `region`, `site`, `dataGb` e `confirmed` ci sono solo per gli incidenti noti a ransomNews.
 
 Tipi: ransomware/estorsione, violazione di dati, DDoS/interruzione, spionaggio/APT, supply chain, wiper/sabotaggio, sfruttamento vulnerabilità, malware/phishing, altro.
 

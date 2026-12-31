@@ -56,6 +56,8 @@
     <label class="f">Tipo<select id="f-type"><option value="">Tutti</option></select></label>
     <label class="f">Fonte<select id="f-src"><option value="">Tutte</option></select></label>
     <label class="f">Paese<input id="f-country" list="dl-country" placeholder="Tutti" autocomplete="off"></label>
+    <label class="f">Regione<select id="f-region"><option value="">Tutte</option></select></label>
+    <label class="f">Provincia<select id="f-province"><option value="">Tutte</option></select></label>
     <label class="f">Gruppo / attore<input id="f-actor" list="dl-actor" placeholder="Tutti" autocomplete="off"></label>
     <label class="f">Settore<input id="f-sector" list="dl-sector" placeholder="Tutti" autocomplete="off"></label>
     <label class="f grow">Cerca nei titoli<input id="f-q" type="search" placeholder="es. ospedale, Lazarus…" autocomplete="off"></label>
@@ -110,6 +112,19 @@
   </section>
 
   <div class="grid">
+    <section class="card" aria-labelledby="h-region">
+      <div class="card-h"><div><h2 id="h-region">Regioni italiane</h2><p class="sub">Dove la fonte (ransomNews) indica la sede della vittima</p></div></div>
+      <div class="chart" id="c-region"></div>
+      <details class="tbl"><summary>Tabella</summary><div id="t-region"></div></details>
+    </section>
+    <section class="card" aria-labelledby="h-province">
+      <div class="card-h"><div><h2 id="h-province">Province italiane</h2><p class="sub">Le 20 con più incidenti</p></div></div>
+      <div class="chart" id="c-province"></div>
+      <details class="tbl"><summary>Tabella</summary><div id="t-province"></div></details>
+    </section>
+  </div>
+
+  <div class="grid">
     <section class="card" aria-labelledby="h-actor">
       <div class="card-h"><div><h2 id="h-actor">Gruppi più attivi</h2><p class="sub">Rivendicazioni ransomware e attori nominati</p></div></div>
       <div class="chart" id="c-actor"></div>
@@ -138,7 +153,7 @@
   </section>
 
   <footer class="foot">
-    <p>Dati: ransomware.live, Have I Been Pwned, GDELT, testate specializzate, <a href="https://github.com/Casualtek/Cyberwatch" target="_blank" rel="noopener">Cyberwatch</a> di Casualtek (CC BY-NC 4.0, solo uso non commerciale). La gravità è una stima automatica (regole o Claude); le rivendicazioni ransomware non sono verificate. Le date sono quelle di pubblicazione o scoperta, non dell'attacco. Software libero GPL-3.0-or-later.</p>
+    <p>Dati: ransomware.live, Have I Been Pwned, GDELT, testate specializzate, <a href="https://github.com/Casualtek/Cyberwatch" target="_blank" rel="noopener">Cyberwatch</a> di Casualtek (CC BY-NC 4.0, solo uso non commerciale), <a href="https://ransomnews.online/" target="_blank" rel="noopener">ransomNews</a> (attacchi in Italia). La gravità è una stima automatica (regole o Claude); le rivendicazioni ransomware non sono verificate. Le date sono quelle di pubblicazione o scoperta, non dell'attacco. Software libero GPL-3.0-or-later.</p>
   </footer>
 </main>
 

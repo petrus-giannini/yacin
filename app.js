@@ -16,7 +16,7 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
-  const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testata specializzata', cyberwatch: 'Cyberwatch (Casualtek, CC BY-NC 4.0)' };
+  const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testata specializzata', cyberwatch: 'Cyberwatch (Casualtek, CC BY-NC 4.0)', ransomnews: 'ransomNews (ransomnews.online)' };
   const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
   const GLOBE_LIB = 'https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js';
   const GLOBE_IMG = 'https://unpkg.com/three-globe@2.45.6/example/img/';
@@ -24,7 +24,7 @@
   const state = {
     all: [], cfg: null, status: {}, lastRefresh: 0, refreshing: false,
     view: 'lista', shown: 60, lastAddedIds: new Set(),
-    f: { sev: new Set([1, 2, 3, 4, 5]), q: '', type: '', src: '', days: 7, country: '' }
+    f: { sev: new Set([1, 2, 3, 4, 5]), q: '', type: '', src: '', days: 7, country: '', region: '' }
   };
 
   /* ---------------- utilità di presentazione ---------------- */
@@ -49,14 +49,14 @@
 
   /* ---------------- filtri (comuni a tutte le viste) ---------------- */
   function filtered(ignoreCountry) {
-    const { sev, q, type, src, days, country } = state.f;
+    const { sev, q, type, src, days, country, region } = state.f;
     const since = Date.now() - days * 864e5;
     const qq = q.trim().toLowerCase();
     return state.all.filter(i =>
       i.date >= since && sev.has(i.severity) &&
       (!type || i.type === type) && (!src || i.source === src) &&
-      (ignoreCountry || !country || i.country === country) &&
-      (!qq || [i.title, i.summary, i.actor, i.sector, cName(i.country), ...(i.sources || []).map(s => s.name)].join(' ').toLowerCase().includes(qq))
+      (ignoreCountry || !country || i.country === country) && (!region || i.region === region) &&
+      (!qq || [i.title, i.summary, i.actor, i.sector, cName(i.country), i.province, i.region, i.victim, ...(i.sources || []).map(s => s.name)].join(' ').toLowerCase().includes(qq))
     );
   }
 
@@ -73,6 +73,8 @@
       syncSevChips(); render();
     });
     $('#f-type').insertAdjacentHTML('beforeend', Object.entries(Y.TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''));
+    $('#f-region').insertAdjacentHTML('beforeend', Y.REGIONS.map(r => `<option>${esc(r)}</option>`).join(''));
+    $('#f-region').addEventListener('change', e => { state.f.region = e.target.value; render(); });
     let qt;
     $('#f-q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.f.q = e.target.value; render(); }, 200); });
     $('#f-type').addEventListener('change', e => { state.f.type = e.target.value; render(); });
@@ -98,7 +100,7 @@
     const isNew = state.lastAddedIds.has(i.id);
     return `<li class="item" data-id="${esc(i.id)}" style="--c:${sevColor(i.severity)}"><span class="bar"></span><div class="in">
       <div class="row"><span class="badge">${esc(Y.SEVERITY[i.severity].short)}</span>${isNew ? '<span class="new">NUOVO</span>' : ''}
-      <span>${esc(Y.TYPES[i.type])}</span><span>${i.country ? flag(i.country) + ' ' + esc(cName(i.country)) : 'Paese non indicato'}</span></div>
+      <span>${esc(Y.TYPES[i.type])}</span><span>${i.country ? flag(i.country) + ' ' + esc(cName(i.country)) + (i.province || i.region ? ' · ' + esc(i.province || i.region) : '') : 'Paese non indicato'}</span></div>
       <h3>${esc(i.title)}</h3>
       <div class="row"><span class="time" title="${esc(fmtDate(i.date))}">${esc(ago(i.date))}</span>
       <span>${esc((i.sources || [])[0] ? i.sources[0].name : SRC_LABEL[i.source])}${i.sources && i.sources.length > 1 ? ' +' + (i.sources.length - 1) : ''}</span>
@@ -299,10 +301,14 @@
       ${i.ai && i.ai.summary_it ? `<p>${esc(i.ai.summary_it)}</p>${i.summary ? `<details><summary>Testo originale della fonte</summary><p>${esc(i.summary)}</p></details>` : ''}` : (i.summary ? `<p>${esc(i.summary)}</p>` : '')}
       <dl class="kv">
         <dt>Paese</dt><dd>${c ? flag(c) + ' ' + esc(cName(c)) + (i.countryHow && i.countryHow !== 'fonte' ? ' <small>(dedotto da ' + esc(i.countryHow) + ')</small>' : '') : 'Non indicato'}</dd>
+        ${i.region ? `<dt>Regione</dt><dd>${esc(i.region)}</dd>` : ''}
+        ${i.province ? `<dt>Provincia</dt><dd>${esc(i.province)}</dd>` : ''}
         ${i.victim ? `<dt>Vittima</dt><dd>${esc(i.victim)}</dd>` : ''}
         ${i.actor ? `<dt>Attore</dt><dd>${esc(i.actor)}</dd>` : ''}
         ${i.sector ? `<dt>Settore / dominio</dt><dd>${esc(i.sector)}</dd>` : ''}
         ${i.pwnCount ? `<dt>Account</dt><dd>${esc(i.pwnCount.toLocaleString('it-IT'))}</dd>` : ''}
+        ${i.dataGb ? `<dt>Dati pubblicati</dt><dd>${esc(i.dataGb.toLocaleString('it-IT'))} GB</dd>` : ''}
+        ${i.confirmed ? '<dt>Conferma</dt><dd>Incidente confermato pubblicamente (ransomNews)</dd>' : ''}
         <dt>Pubblicato</dt><dd>${esc(fmtDate(i.date))}</dd>
         ${i.attackDate ? `<dt>Data dell'attacco</dt><dd>${esc(fmtDate(i.attackDate))}</dd>` : ''}
         <dt>Origine dati</dt><dd>${esc(SRC_LABEL[i.source] || i.source)}${i._b ? ' · tramite backend' : ''}</dd>
@@ -451,7 +457,7 @@
   function renderSettings() {
     const c = state.cfg;
     $('#s-alertmin').innerHTML = [1, 2, 3, 4, 5].map(s => `<option value="${s}" ${c.alertMinSeverity === s ? 'selected' : ''}>${s === 1 ? 'Tutti gli incidenti' : 'Da ' + esc(Y.SEVERITY[s].label) + ' in su'}</option>`).join('');
-    const S = { backend: 'Backend yacin (GitHub Actions) — tutte le fonti, deduplicate e classificate sul server', cyberwatch: 'Cyberwatch — attacchi riportati dai media, verificati a mano (≈4 MB, diretto)', ransomware: 'ransomware.live — rivendicazioni dei gruppi ransomware (via proxy)', hibp: 'Have I Been Pwned — violazioni di dati catalogate', gdelt: 'GDELT — stampa mondiale in inglese e italiano', rss: 'Feed RSS delle testate specializzate' };
+    const S = { backend: 'Backend yacin (GitHub Actions) — tutte le fonti, deduplicate e classificate sul server', cyberwatch: 'Cyberwatch — attacchi riportati dai media, verificati a mano (≈4 MB, diretto)', ransomware: 'ransomware.live — rivendicazioni dei gruppi ransomware (via proxy)', ransomnews: 'ransomNews — rivendicazioni e notizie di attacchi in Italia, con provincia e regione', hibp: 'Have I Been Pwned — violazioni di dati catalogate', gdelt: 'GDELT — stampa mondiale in inglese e italiano', rss: 'Feed RSS delle testate specializzate' };
     $('#s-sources').innerHTML = Object.entries(S).map(([k, v]) => `<label class="check"><input type="checkbox" data-src="${k}" ${c.sources[k] ? 'checked' : ''}> ${esc(v)}</label>`).join('');
     $('#s-feeds').innerHTML = c.feeds.map((f, n) => `<li><input type="checkbox" data-feed="${n}" ${f.on ? 'checked' : ''} aria-label="Attiva ${esc(f.name)}"><span>${esc(f.name)}<br><small>${esc(f.url)}</small></span><button data-del="${n}">Rimuovi</button></li>`).join('');
     $('#s-refresh').value = c.refreshMin; $('#s-lookback').value = c.lookbackDays;

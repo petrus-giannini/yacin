@@ -22,9 +22,10 @@ const SCHEMA = 1;
 const DAY = 864e5;
 const monthOf = ms => new Date(ms).toISOString().slice(0, 7);
 
+const EXTRA = ['province', 'region', 'site', 'dataGb', 'confirmed'];
+
 // riduce un incidente al record canonico da conservare
 function toRecord(inc, Y, now, prev) {
-  const rule = Y.classify(Object.assign({}, inc, { ai: null })).severity;
   const r = {
     id: inc.id,
     source: inc.source,
@@ -40,7 +41,7 @@ function toRecord(inc, Y, now, prev) {
     victim: inc.victim || '',
     type: inc.type,
     severity: inc.severity,
-    sevRule: rule,
+    sevRule: 0, // calcolata in fondo, sui dati uniti
     pwnCount: inc.pwnCount || 0,
     unverified: !!inc.unverified,
     sources: (inc.sources || []).slice(0, 12).map(s => ({ name: s.name, url: s.url })),
@@ -51,6 +52,8 @@ function toRecord(inc, Y, now, prev) {
     seen: prev ? prev.seen : now,
     updated: now
   };
+  // campi presenti solo dove la fonte li dà: così i record delle altre fonti restano identici
+  for (const k of EXTRA) { const v = inc[k] || (prev && prev[k]); if (v) r[k] = v; }
   if (prev) {
     // le fonti si accumulano; un dato noto non viene perso da un aggiornamento più povero
     const m = new Map();
@@ -58,10 +61,13 @@ function toRecord(inc, Y, now, prev) {
     r.sources = [...m.values()].slice(0, 12);
     if (!r.country && prev.country) { r.country = prev.country; r.countryHow = prev.countryHow; }
     if (!r.ai && prev.ai) { r.ai = prev.ai; r.severity = prev.severity; r.type = prev.type || r.type; }
-    if (!r.summary && prev.summary) r.summary = prev.summary;
+    for (const k of ['summary', 'sector', 'actor']) if (!r[k] && prev[k]) r[k] = prev[k];
     if (!r.attackDate && prev.attackDate) r.attackDate = prev.attackDate;
     r.date = prev.date || r.date; // la partizione mensile resta stabile
   }
+  if (r.confirmed) r.unverified = false;
+  r.sevRule = Y.classify(Object.assign({}, inc, { sector: r.sector, sources: r.sources, unverified: r.unverified, ai: null })).severity;
+  if (!r.ai) r.severity = r.sevRule;
   return r;
 }
 
@@ -95,19 +101,19 @@ const csvCell = v => {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 };
 const CSV_COLS = ['id', 'date_utc', 'attack_date', 'source', 'type', 'severity', 'severity_rules', 'country', 'country_name',
-  'sector', 'actor', 'victim', 'title', 'url', 'n_sources', 'pwn_count', 'unverified', 'ai_model', 'summary'];
+  'sector', 'actor', 'victim', 'title', 'url', 'n_sources', 'pwn_count', 'unverified', 'ai_model', 'summary', 'province', 'region', 'data_gb', 'confirmed'];
 function csvRow(r, Y) {
   const C = Y.countries() || {};
   const iso = t => t ? new Date(t).toISOString().replace('.000Z', 'Z') : '';
   return [r.id, iso(r.date), iso(r.attackDate), r.source, r.type, r.severity, r.sevRule, r.country || '',
     r.country && C[r.country] ? C[r.country].it : '', r.sector, r.actor, r.victim, r.title, r.url,
     (r.sources || []).length, r.pwnCount || '', r.unverified ? 1 : 0, r.ai ? r.ai.model : '',
-    (r.ai && r.ai.summary_it) || r.summary].map(csvCell).join(',');
+    (r.ai && r.ai.summary_it) || r.summary, r.province, r.region, r.dataGb || '', r.confirmed ? 1 : ''].map(csvCell).join(',');
 }
 
 // tabella colonnare con dizionari: ogni dimensione testuale diventa un indice intero
 function columnar(rows) {
-  const dicts = { source: [], type: [], country: [], actor: [], sector: [], outlet: [] };
+  const dicts = { source: [], type: [], country: [], actor: [], sector: [], outlet: [], region: [], province: [] };
   const idx = {};
   for (const k in dicts) idx[k] = new Map();
   const code = (k, v) => {
@@ -116,7 +122,7 @@ function columnar(rows) {
     if (i === undefined) { i = dicts[k].length; dicts[k].push(v); idx[k].set(v, i); }
     return i;
   };
-  const cols = { day: [], sev: [], sevRule: [], type: [], source: [], country: [], actor: [], sector: [], outlet: [], nsrc: [], pwn: [], ai: [], unv: [] };
+  const cols = { day: [], sev: [], sevRule: [], type: [], source: [], country: [], actor: [], sector: [], outlet: [], region: [], province: [], nsrc: [], pwn: [], ai: [], unv: [] };
   for (const r of rows) {
     cols.day.push(Math.floor(r.date / DAY));              // giorno UTC dall'epoca
     cols.sev.push(r.severity);
@@ -127,6 +133,8 @@ function columnar(rows) {
     cols.actor.push(code('actor', r.actor || ''));
     cols.sector.push(code('sector', normSector(r.sector)));
     cols.outlet.push(code('outlet', (r.sources && r.sources[0] && r.sources[0].name) || ''));
+    cols.region.push(code('region', r.region));
+    cols.province.push(code('province', r.province));
     cols.nsrc.push((r.sources || []).length);
     cols.pwn.push(r.pwnCount || 0);
     cols.ai.push(r.ai ? 1 : 0);
@@ -195,7 +203,7 @@ function writeDerived(byId, outDir, Y, meta) {
     months,
     severity: [1, 2, 3, 4, 5].map(s => Y.SEVERITY[s].label),
     types: Y.TYPES,
-    license: 'Codice GPL-3.0-or-later. Dati Cyberwatch (Casualtek) CC BY-NC 4.0; altre fonti secondo le rispettive condizioni.'
+    license: 'Codice GPL-3.0-or-later. Dati Cyberwatch (Casualtek) CC BY-NC 4.0; rivendicazioni italiane di ransomNews (ransomnews.online), da citare come fonte; altre fonti secondo le rispettive condizioni.'
   }, meta || {});
   fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify(index));
   return index;
@@ -209,13 +217,20 @@ function update(dir, incidents, Y) {
   const countBefore = byId.size;
   const touched = new Set();
   let inserted = 0, changed = 0;
-  for (const inc of incidents) {
+  const I = Y.internals;
+  const claims = [...byId.values()].filter(I.claimKind);
+  for (let inc of incidents) {
     if (!inc || !inc.id || !inc.date || isNaN(inc.date)) continue;
     if (inc.ai && inc.ai.incident === false) continue; // scartato dalla verifica AI
-    const prev = byId.get(inc.id);
+    let prev = byId.get(inc.id);
+    if (!prev && I.claimKind(inc)) { // stesso attacco già in archivio da un'altra fonte: si completa quel record
+      const same = claims.find(c => I.sameClaim(c, inc));
+      if (same) { prev = byId.get(same.id); inc = I.enrichClaim(Object.assign({}, prev), inc); }
+    }
     const r = toRecord(inc, Y, now, prev);
     if (prev && sameContent(prev, r)) continue;
     byId.set(r.id, r);
+    if (!prev && I.claimKind(r)) claims.push(r);
     touched.add(monthOf(r.date));
     if (prev) changed++; else inserted++;
   }

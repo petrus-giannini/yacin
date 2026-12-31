@@ -5,7 +5,7 @@
  */
 importScripts('./core.js');
 
-const CACHE = 'yacin-v10';
+const CACHE = 'yacin-v11';
 const SCOPE = new URL(self.registration.scope).pathname; // es. /yacin/
 const SHELL = [
   './', './index.html', './app.js', './core.js', './style.css', './countries.json',

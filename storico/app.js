@@ -34,14 +34,15 @@
   const TYPE_ORDER = ['ransomware', 'breach', 'ddos', 'espionage', 'malware', 'exploit', 'supply', 'destructive', 'other'];
   const TYPE_SLOT = { ransomware: '--s1', breach: '--s2', ddos: '--s3', espionage: '--s4', malware: '--s5', exploit: '--s6', supply: '--s7', destructive: '--s8', other: '--other' };
   let TYPE_LABEL = {};
-  const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testate specializzate', cyberwatch: 'Cyberwatch' };
+  const SRC_LABEL = { ransomware: 'ransomware.live', hibp: 'Have I Been Pwned', gdelt: 'GDELT', rss: 'Testate specializzate', cyberwatch: 'Cyberwatch', ransomnews: 'ransomNews (Italia)' };
+  const HASH_KEYS = [['type', 'tipo'], ['src', 'fonte'], ['country', 'paese'], ['region', 'regione'], ['province', 'provincia'], ['actor', 'attore'], ['sector', 'settore'], ['q', 'q']];
 
   /* ---------------- stato ---------------- */
   const D = { n: 0 };                 // colonne dei fatti (tutto l'archivio)
-  const DICT = { type: [], source: [], country: [], actor: [], sector: [], outlet: [], month: [] };
+  const DICT = { type: [], source: [], country: [], actor: [], sector: [], outlet: [], region: [], province: [], month: [] };
   const DOCS = new Map();             // mese -> Promise<docs>
   const C = {};                       // ISO2 -> {it, ccn3}
-  const F = { period: '365', from: null, to: null, sev: new Set([1, 2, 3, 4, 5]), type: '', src: '', country: '', actor: '', sector: '', q: '' };
+  const F = { period: '365', from: null, to: null, sev: new Set([1, 2, 3, 4, 5]), type: '', src: '', country: '', region: '', province: '', actor: '', sector: '', q: '' };
   const V = { gran: 'auto', color: 'sev', shown: 25 };
   let INDEX = null, libsReady = false, world = null, qRows = null, cur = null;
 
@@ -74,7 +75,7 @@
     const mk = T => new T(n);
     Object.assign(D, {
       n, day: mk(Int32Array), sev: mk(Int8Array), sevRule: mk(Int8Array), type: mk(Int16Array), source: mk(Int16Array),
-      country: mk(Int16Array), actor: mk(Int32Array), sector: mk(Int32Array), outlet: mk(Int32Array), nsrc: mk(Int16Array),
+      country: mk(Int16Array), actor: mk(Int32Array), sector: mk(Int32Array), outlet: mk(Int32Array), region: mk(Int16Array), province: mk(Int16Array), nsrc: mk(Int16Array),
       pwn: mk(Float64Array), ai: mk(Int8Array), unv: mk(Int8Array), month: mk(Int32Array), row: mk(Int32Array)
     });
     const gidx = {};
@@ -87,12 +88,13 @@
     let o = 0;
     for (const f of files) {
       const m = {};
-      for (const k in DICT) m[k] = remap(k, f.dicts[k] || []);
+      for (const k in DICT) m[k] = remap(k, f.dicts[k] || ['']); // dati pubblicati prima di una colonna nuova: valore vuoto
       const c = f.cols;
       for (let i = 0; i < f.n; i++, o++) {
         D.day[o] = c.day[i]; D.sev[o] = c.sev[i]; D.sevRule[o] = c.sevRule[i];
         D.type[o] = m.type[c.type[i]]; D.source[o] = m.source[c.source[i]]; D.country[o] = m.country[c.country[i]];
         D.actor[o] = m.actor[c.actor[i]]; D.sector[o] = m.sector[c.sector[i]]; D.outlet[o] = m.outlet[c.outlet[i]];
+        for (const k of ['region', 'province']) D[k][o] = m[k][c[k] ? c[k][i] : 0];
         D.nsrc[o] = c.nsrc[i]; D.pwn[o] = c.pwn[i]; D.ai[o] = c.ai[i]; D.unv[o] = c.unv[i];
         D.month[o] = m.month[c.month[i]]; D.row[o] = c.row[i];
       }
@@ -108,6 +110,8 @@
     type: i => TYPE_LABEL[DICT.type[i]] || DICT.type[i],
     source: i => SRC_LABEL[DICT.source[i]] || DICT.source[i],
     country: i => DICT.country[i] ? (C[DICT.country[i]] ? C[DICT.country[i]].it : DICT.country[i]) : 'Non indicato',
+    region: i => DICT.region[i] || 'Non indicata',
+    province: i => DICT.province[i] || 'Non indicata',
     actor: i => DICT.actor[i] || 'Non indicato',
     sector: i => DICT.sector[i] || 'Non indicato'
   };
@@ -132,7 +136,7 @@
   const idOf = (k, v) => v === '' ? -1 : DICT[k].indexOf(v);
   function filtered(r) {
     const [a, b] = r;
-    const t = idOf('type', F.type), s = idOf('source', F.src), c = idOf('country', F.country), ac = idOf('actor', F.actor), se = idOf('sector', F.sector);
+    const t = idOf('type', F.type), s = idOf('source', F.src), c = idOf('country', F.country), ac = idOf('actor', F.actor), se = idOf('sector', F.sector), rg = idOf('region', F.region), pr = idOf('province', F.province);
     const sev = F.sev, out = [];
     for (let i = 0; i < D.n; i++) {
       const d = D.day[i];
@@ -140,6 +144,8 @@
       if (F.type && D.type[i] !== t) continue;
       if (F.src && D.source[i] !== s) continue;
       if (F.country && D.country[i] !== c) continue;
+      if (F.region && D.region[i] !== rg) continue;
+      if (F.province && D.province[i] !== pr) continue;
       if (F.actor && D.actor[i] !== ac) continue;
       if (F.sector && D.sector[i] !== se) continue;
       if (F.q && !(qRows && qRows.has(i))) continue;
@@ -278,7 +284,7 @@
 
   function rankedBars(el, tEl, entries, { dim, color, colorFor, onClick, total, unit }) {
     const items = entries.map(([k, n]) => ({ k, n, label: label[dim](k) }));
-    table(tEl, [{ type: 'Tipo', source: 'Fonte', country: 'Paese', actor: 'Gruppo / attore', sector: 'Settore' }[dim], 'Incidenti', 'Quota'],
+    table(tEl, [{ type: 'Tipo', source: 'Fonte', country: 'Paese', region: 'Regione', province: 'Provincia', actor: 'Gruppo / attore', sector: 'Settore' }[dim], 'Incidenti', 'Quota'],
       items.map(d => [d.label, fmtN(d.n), pct(d.n, total).toLocaleString('it-IT') + '%']));
     if (!items.length) { el.innerHTML = '<p class="msg">Nessun dato con questi filtri.</p>'; return; }
     if (!libsReady) return noLibs(el);
@@ -482,7 +488,7 @@
     $('#list-sub').textContent = `${inc(idx.length)} · i più recenti per primi`;
     const tb = $('#list tbody');
     const sevCell = i => `<span class="sev"><i style="--c:${css('--sev' + D.sev[i])}"></i>${esc(SEV[D.sev[i]])}</span>`;
-    tb.innerHTML = list.map(i => `<tr data-i="${i}"><td class="when">${esc(fmtDay(D.day[i]))}</td><td>${sevCell(i)}</td><td>${esc(label.type(D.type[i]))}</td><td>${esc(label.country(D.country[i]))}</td><td class="ttl" data-t="${i}">…</td></tr>`).join('') ||
+    tb.innerHTML = list.map(i => `<tr data-i="${i}"><td class="when">${esc(fmtDay(D.day[i]))}</td><td>${sevCell(i)}</td><td>${esc(label.type(D.type[i]))}</td><td>${esc(label.country(D.country[i]) + (D.province[i] && DICT.province[D.province[i]] ? ' · ' + DICT.province[D.province[i]] : ''))}</td><td class="ttl" data-t="${i}">…</td></tr>`).join('') ||
       '<tr><td colspan="5">Nessun incidente con questi filtri.</td></tr>';
     $('#more').hidden = idx.length <= V.shown;
     const months = [...new Set(list.map(i => D.month[i]))];
@@ -510,6 +516,8 @@
         <dt>Data</dt><dd>${esc(fmtDay(D.day[i]))}</dd>
         <dt>Tipo</dt><dd>${esc(label.type(D.type[i]))}</dd>
         <dt>Paese</dt><dd>${esc(label.country(D.country[i]))}</dd>
+        ${DICT.region[D.region[i]] ? `<dt>Regione</dt><dd>${esc(DICT.region[D.region[i]])}</dd>` : ''}
+        ${DICT.province[D.province[i]] ? `<dt>Provincia</dt><dd>${esc(DICT.province[D.province[i]])}</dd>` : ''}
         ${d && d.victim[k] ? `<dt>Vittima</dt><dd>${esc(d.victim[k])}</dd>` : ''}
         ${DICT.actor[D.actor[i]] ? `<dt>Attore</dt><dd>${esc(DICT.actor[D.actor[i]])}</dd>` : ''}
         ${DICT.sector[D.sector[i]] ? `<dt>Settore</dt><dd>${esc(DICT.sector[D.sector[i]])}</dd>` : ''}
@@ -535,11 +543,11 @@
     const loaded = new Map();
     await Promise.all(months.map(mi => docs(mi).then(d => loaded.set(mi, d)).catch(() => {})));
     const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const head = ['id', 'data', 'gravita', 'gravita_regole', 'tipo', 'fonte', 'paese', 'attore', 'settore', 'account', 'titolo', 'vittima', 'url'];
+    const head = ['id', 'data', 'gravita', 'gravita_regole', 'tipo', 'fonte', 'paese', 'attore', 'settore', 'account', 'titolo', 'vittima', 'url', 'regione', 'provincia'];
     const lines = [head.join(',')].concat(idx.map(i => {
       const d = loaded.get(D.month[i]), k = D.row[i];
       return [d ? d.id[k] : '', isoDay(D.day[i]), D.sev[i], D.sevRule[i], DICT.type[D.type[i]], DICT.source[D.source[i]], DICT.country[D.country[i]],
-        DICT.actor[D.actor[i]], DICT.sector[D.sector[i]], D.pwn[i] || '', d ? d.title[k] : '', d ? d.victim[k] : '', d ? d.url[k] : ''].map(q).join(',');
+        DICT.actor[D.actor[i]], DICT.sector[D.sector[i]], D.pwn[i] || '', d ? d.title[k] : '', d ? d.victim[k] : '', d ? d.url[k] : '', DICT.region[D.region[i]], DICT.province[D.province[i]]].map(q).join(',');
     }));
     const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -566,6 +574,7 @@
     document.querySelectorAll('#f-sev .chip').forEach(b => b.setAttribute('aria-pressed', F.sev.has(+b.dataset.s)));
     $('#f-type').value = F.type; $('#f-src').value = F.src;
     $('#f-country').value = F.country ? (C[F.country] ? C[F.country].it : F.country) : '';
+    $('#f-region').value = F.region; $('#f-province').value = F.province;
     $('#f-actor').value = F.actor; $('#f-sector').value = F.sector; $('#f-q').value = F.q;
     $('#f-gran').value = V.gran;
     document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.color === V.color));
@@ -575,7 +584,7 @@
     if (F.period !== '365') p.set('p', F.period);
     if (F.period === 'custom' && D.n) { const r = range(); p.set('da', isoDay(r[0])); p.set('a', isoDay(r[1])); }
     if (F.sev.size < 5) p.set('g', [...F.sev].sort().join(''));
-    for (const [k, n] of [['type', 'tipo'], ['src', 'fonte'], ['country', 'paese'], ['actor', 'attore'], ['sector', 'settore'], ['q', 'q']]) if (F[k]) p.set(n, F[k]);
+    for (const [k, n] of HASH_KEYS) if (F[k]) p.set(n, F[k]);
     if (V.gran !== 'auto') p.set('int', V.gran);
     if (V.color !== 'sev') p.set('col', V.color);
     const h = p.toString();
@@ -587,7 +596,7 @@
     const toDay = s => s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? Math.floor(Date.parse(s + 'T00:00:00Z') / DAY) : null;
     F.from = toDay(p.get('da')); F.to = toDay(p.get('a'));
     if (p.get('g')) F.sev = new Set([...p.get('g')].map(Number).filter(x => x >= 1 && x <= 5));
-    for (const [k, n] of [['type', 'tipo'], ['src', 'fonte'], ['country', 'paese'], ['actor', 'attore'], ['sector', 'settore'], ['q', 'q']]) F[k] = p.get(n) || '';
+    for (const [k, n] of HASH_KEYS) F[k] = p.get(n) || '';
     V.gran = p.get('int') || 'auto'; V.color = p.get('col') === 'type' ? 'type' : 'sev';
   }
   function activeText() {
@@ -595,6 +604,8 @@
     if (F.type) parts.push(TYPE_LABEL[F.type] || F.type);
     if (F.src) parts.push(SRC_LABEL[F.src] || F.src);
     if (F.country) parts.push(C[F.country] ? C[F.country].it : F.country);
+    if (F.region) parts.push(F.region);
+    if (F.province) parts.push('provincia di ' + F.province);
     if (F.actor) parts.push(F.actor);
     if (F.sector) parts.push(F.sector);
     if (F.q) parts.push('“' + F.q + '”');
@@ -603,7 +614,7 @@
     $('#active').innerHTML = `Periodo: ${esc(fmtDay(r[0]))} – ${esc(fmtDay(r[1]))}` + (parts.length ? ' · Filtri: ' + parts.map(esc).join(' · ') + ' <button type="button" id="clear">azzera</button>' : '');
     const b = $('#clear'); if (b) b.onclick = reset;
   }
-  function reset() { Object.assign(F, { period: '365', from: null, to: null, sev: new Set([1, 2, 3, 4, 5]), type: '', src: '', country: '', actor: '', sector: '', q: '' }); V.gran = 'auto'; V.shown = 25; syncControls(); update(); }
+  function reset() { Object.assign(F, { period: '365', from: null, to: null, sev: new Set([1, 2, 3, 4, 5]), type: '', src: '', country: '', region: '', province: '', actor: '', sector: '', q: '' }); V.gran = 'auto'; V.shown = 25; syncControls(); update(); }
 
   function bindControls() {
     $('#f-sev').innerHTML = [5, 4, 3, 2, 1].map(s => `<button type="button" class="chip" data-s="${s}" aria-pressed="true" style="--c:var(--sev${s})"><i></i>${esc(SEV[s])}</button>`).join('');
@@ -630,6 +641,8 @@
       if (c === null) { toast('Paese non trovato nell’archivio.'); return; }
       F.country = c; update();
     });
+    $('#f-region').addEventListener('change', e => { F.region = e.target.value; update(); });
+    $('#f-province').addEventListener('change', e => { F.province = e.target.value; update(); });
     $('#f-actor').addEventListener('change', e => { F.actor = e.target.value.trim(); update(); });
     $('#f-sector').addEventListener('change', e => { F.sector = e.target.value.trim(); update(); });
     let qt; $('#f-q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value.trim(); update(); }, 400); });
@@ -640,6 +653,7 @@
   function fillLists() {
     $('#f-type').insertAdjacentHTML('beforeend', TYPE_ORDER.filter(t => DICT.type.includes(t)).map(t => `<option value="${esc(t)}">${esc(TYPE_LABEL[t] || t)}</option>`).join(''));
     $('#f-src').insertAdjacentHTML('beforeend', DICT.source.map(s => `<option value="${esc(s)}">${esc(SRC_LABEL[s] || s)}</option>`).join(''));
+    for (const k of ['region', 'province']) $('#f-' + k).insertAdjacentHTML('beforeend', DICT[k].filter(Boolean).sort((a, b) => a.localeCompare(b, 'it')).map(v => `<option>${esc(v)}</option>`).join(''));
     const all = [...Array(D.n).keys()];
     const opts = (dim, n) => top(countBy(all, D[dim]), n, true, dim).map(([k]) => `<option value="${esc(dim === 'country' ? label.country(k) : DICT[dim][k])}">`).join('');
     $('#dl-country').innerHTML = opts('country', 300);
@@ -679,6 +693,10 @@
       { dim: 'source', color: css('--s1'), onClick: k => setFilter('src', DICT.source[k]), total: idx.length });
     rankedBars($('#c-country'), $('#t-country'), top(countBy(idx, D.country), 15, true, 'country'),
       { dim: 'country', color: css('--s1'), onClick: k => setFilter('country', DICT.country[k]), total: idx.length });
+    rankedBars($('#c-region'), $('#t-region'), top(countBy(idx, D.region), 20, true, 'region'),
+      { dim: 'region', color: css('--s1'), onClick: k => setFilter('region', DICT.region[k]), total: idx.length });
+    rankedBars($('#c-province'), $('#t-province'), top(countBy(idx, D.province), 20, true, 'province'),
+      { dim: 'province', color: css('--s1'), onClick: k => setFilter('province', DICT.province[k]), total: idx.length });
     rankedBars($('#c-actor'), $('#t-actor'), top(countBy(idx, D.actor), 15, true, 'actor'),
       { dim: 'actor', color: css('--s1'), onClick: k => setFilter('actor', DICT.actor[k]), total: idx.length });
     rankedBars($('#c-sector'), $('#t-sector'), top(countBy(idx, D.sector), 12, true, 'sector'),

@@ -53,7 +53,9 @@
       <option value="gdelt">GDELT (stampa mondiale)</option>
       <option value="rss">Testate specializzate</option>
       <option value="cyberwatch">Cyberwatch</option>
+      <option value="ransomnews">ransomNews (Italia)</option>
     </select>
+    <select id="f-region" aria-label="Regione italiana"><option value="">Tutte le regioni</option></select>
     <select id="f-period" aria-label="Periodo">
       <option value="1">Ultime 24 ore</option>
       <option value="3">Ultimi 3 giorni</option>
@@ -130,7 +132,7 @@
     <p class="note">Il punteggio parte dal tipo di incidente (ransomware 3, wiper 4, spionaggio 3, supply chain 3, violazione dati 2, DDoS 2, malware 2, sfruttamento vulnerabilità 2, altro 2) e sale di un punto per settore critico o pubblico, segnali di larga scala o fermo dei servizi, zero-day o attore statale, dati sensibili, conferma da 3 o più fonti; per Have I Been Pwned conta anche il numero di account. Scende di un punto se la vittima non è identificata. Il risultato è compreso tra 1 e 5 ed è una stima automatica: ogni scheda mostra le regole che l'hanno prodotta. Se il backend usa l'arricchimento con Claude, la gravità proposta dal modello prevale e la stima a regole resta visibile nella scheda.</p>
 
     <h2>Informazioni</h2>
-    <p class="note">yacin gira interamente nel browser: nessun server proprio. I dati arrivano da <a href="https://www.ransomware.live/apidocs" target="_blank" rel="noopener">ransomware.live</a> (rivendicazioni sui leak site), <a href="https://haveibeenpwned.com/API/v3" target="_blank" rel="noopener">Have I Been Pwned</a> (catalogo delle violazioni), <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener">GDELT</a> (stampa mondiale), <a href="https://github.com/Casualtek/Cyberwatch" target="_blank" rel="noopener">Cyberwatch</a> di Casualtek (attacchi riportati dai media, dati CC BY-NC 4.0: solo uso non commerciale, con attribuzione) e dai feed delle testate elencate sopra. Se è configurato il backend su GitHub Actions, le fonti vengono interrogate lì e l'app legge un unico file JSON. Le rivendicazioni dei gruppi ransomware non sono verificate. Software libero, licenza GNU GPL v3 o successiva.</p>
+    <p class="note">yacin gira interamente nel browser: nessun server proprio. I dati arrivano da <a href="https://www.ransomware.live/apidocs" target="_blank" rel="noopener">ransomware.live</a> (rivendicazioni sui leak site), <a href="https://haveibeenpwned.com/API/v3" target="_blank" rel="noopener">Have I Been Pwned</a> (catalogo delle violazioni), <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener">GDELT</a> (stampa mondiale), <a href="https://github.com/Casualtek/Cyberwatch" target="_blank" rel="noopener">Cyberwatch</a> di Casualtek (attacchi riportati dai media, dati CC BY-NC 4.0: solo uso non commerciale, con attribuzione), <a href="https://ransomnews.online/" target="_blank" rel="noopener">ransomNews</a> (rivendicazioni e notizie di attacchi in Italia, con provincia e regione) e dai feed delle testate elencate sopra. Se è configurato il backend su GitHub Actions, le fonti vengono interrogate lì e l'app legge un unico file JSON. Le rivendicazioni dei gruppi ransomware non sono verificate. Software libero, licenza GNU GPL v3 o successiva.</p>
   </section>
 </main>
 

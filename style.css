@@ -38,7 +38,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 .sev-chip b{font:500 20px/1.1 "IBM Plex Mono",monospace}
 .sev-chip span{font-size:12.5px;color:var(--mute)}
 .sev-chip[aria-pressed=false]{opacity:.38}
-.frow{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));gap:6px}
+.frow{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));gap:6px}
 .frow input,.frow select,.form input,.form select{min-height:44px;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);width:100%}
 @media(max-width:760px){.frow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.frow input{grid-column:1/-1}.filters{position:static}
   .sev-chip{padding:6px 8px}.sev-chip span{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}}

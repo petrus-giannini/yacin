@@ -94,7 +94,7 @@ Da qui il workflow gira da solo ai minuti 7, 22, 37 e 52 di ogni ora. GitHub pu�
 ```
 GitHub Actions (ogni 15 min)
   ├─ legge l'archivio dal ramo "data"
-  ├─ interroga: ransomware.live · Have I Been Pwned · Cyberwatch · GDELT · feed RSS
+  ├─ interroga: ransomware.live · Have I Been Pwned · Cyberwatch · ransomNews · GDELT · feed RSS
   ├─ unisce e deduplica (30 giorni) ─ Claude sui nuovi (facoltativo)
   ├─ ntfy per i nuovi (facoltativo)
   ├─ salva l'archivio nel ramo "data" (sempre un solo commit: niente storia che cresce)
@@ -114,7 +114,7 @@ PWA
 
 Non richiedono configurazione: dalla prima esecuzione dopo l'aggiornamento il workflow
 - crea il ramo **`history`** con un file NDJSON per mese (`history/AAAA-MM.ndjson`): è il database permanente. Viene salvato con **un commit al giorno**, che durante la giornata si aggiorna, quindi la storia resta leggibile e non esplode;
-- alla prima esecuzione importa per intero **Cyberwatch** (dal 2022) e **Have I Been Pwned** (dal 2007), poi aggiunge tutto ciò che raccoglie;
+- alla prima esecuzione importa per intero **Cyberwatch** (dal 2022) e **Have I Been Pwned** (dal 2007), oltre a **ransomNews** (Italia, dal 2020), poi aggiunge tutto ciò che raccoglie;
 - pubblica su Pages `data/history/`: tabelle colonnari per i grafici, testi per mese e CSV. Il formato è descritto in **[DATI.md](DATI.md)**.
 
 L'app storico è su `https://<tuo-utente>.github.io/yacin/storico/`, raggiungibile anche dalla voce **Storico** nella barra in basso di yacin. È una PWA separata: dal telefono si installa come seconda app (menu ⋮ → Installa app).
@@ -151,7 +151,8 @@ Il ramo `history` non va modificato né cancellato: è l'unica copia completa. P
 
 - **GitHub Actions.** Le condizioni chiedono di usare i runner per attività legate al progetto del repository. Qui il workflow produce e pubblica i dati del sito del progetto stesso, ma un uso molto intenso può essere letto diversamente. Per questo l'intervallo è di 15 minuti e non 5. Se GitHub segnalasse un problema, porta il cron a 30 minuti o sposta la raccolta su un altro servizio.
 - **Dati Cyberwatch** (Casualtek): licenza CC BY-NC 4.0, quindi solo uso non commerciale e con attribuzione (già presente nell'app). Se un giorno yacin diventasse parte di un servizio a pagamento, questa fonte va rimossa: togli il task "Cyberwatch" in `scripts/collect.cjs`.
-- **ransomware.live**: le rivendicazioni dei gruppi criminali non sono verificate.
+- **ransomNews**: dati liberi, con obbligo di citare la fonte (già presente nell'app).
+- **ransomware.live** e **ransomNews**: le rivendicazioni dei gruppi criminali non sono verificate.
 - **Codice yacin**: GNU GPL v3 o successiva.
 
 ## 13. Aggiornare l'app

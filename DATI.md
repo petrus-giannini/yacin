@@ -42,7 +42,7 @@ Esempio: `https://<utente>.github.io/yacin/data/history/yacin-history.csv`
 | Campo | Significato |
 |---|---|
 | `id` | identificativo stabile (prefisso della fonte + hash) |
-| `source` | `ransomware`, `hibp`, `cyberwatch`, `gdelt`, `rss` |
+| `source` | `ransomware`, `hibp`, `cyberwatch`, `gdelt`, `rss`, `ransomnews` |
 | `date` | pubblicazione o scoperta (ms UTC); decide il mese del file |
 | `attackDate` | data dell'attacco, se la fonte la indica |
 | `country` | ISO 3166-1 alpha-2 della vittima; `countryHow`: `fonte`, `testo`, `paese della testata`, `analisi AI` |
@@ -51,10 +51,14 @@ Esempio: `https://<utente>.github.io/yacin/data/history/yacin-history.csv`
 | `sevRule` | gravità calcolata con le regole, sempre presente |
 | `pwnCount` | account coinvolti (solo Have I Been Pwned) |
 | `unverified` | rivendicazione senza vittima identificata o violazione non verificata |
+| `province`, `region` | provincia e regione italiane della vittima (solo ransomNews; assenti altrove) |
+| `site` | dominio della vittima, se la fonte lo indica |
+| `dataGb` | GB di dati pubblicati dal gruppo (solo ransomNews) |
+| `confirmed` | `true` se l'incidente è stato confermato pubblicamente (sezione stampa di ransomNews) |
 | `sources` | testate e pagine che riportano l'incidente (max 12) |
 | `seen` / `updated` | prima raccolta e ultimo aggiornamento del record |
 
-Regole di aggiornamento: un record non si cancella mai. Le fonti si sommano, e un dato noto (paese, valutazione AI, sintesi) non viene perso se una raccolta successiva è più povera. Se una scrittura ridurrebbe il numero di record, il workflow si ferma senza salvare.
+Regole di aggiornamento: un record non si cancella mai. Le fonti si sommano, e un dato noto (paese, valutazione AI, sintesi) non viene perso se una raccolta successiva è più povera. Lo stesso attacco visto da ransomware.live, ransomNews o Cyberwatch resta un solo record, con l'`id` della prima fonte che lo ha portato. Se una scrittura ridurrebbe il numero di record, il workflow si ferma senza salvare.
 
 ## Tabella colonnare (`facts-AAAA.json`)
 
@@ -68,6 +72,7 @@ Regole di aggiornamento: un record non si cancella mai. Le fonti si sommano, e u
 ```
 
 - Ogni colonna ha `n` valori. Le colonne testuali contengono l'indice nel dizionario corrispondente.
+- `region` e `province` hanno anche loro un dizionario; il valore vuoto indica che il dato manca.
 - `day` = giorni dal 1970-01-01 UTC (`new Date(day * 86400000)`).
 - `month` + `row` puntano alla riga del file `AAAA-MM.docs.json` con titolo, vittima, URL e sintesi.
 
@@ -84,7 +89,7 @@ df['date'] = pd.to_datetime(df['day'], unit='D')
 
 ## Limiti da tenere presenti nei confronti
 
-- **Copertura diversa per fonte.** Cyberwatch dal 2022 e Have I Been Pwned dal 2007 entrano interi; ransomware.live, GDELT e le testate solo da quando il workflow è attivo. Per questo l'app storico confronta i periodi **a parità di fonti** e segna sul grafico dove entra una fonte nuova.
+- **Copertura diversa per fonte.** Cyberwatch dal 2022 e Have I Been Pwned dal 2007 entrano interi, ransomNews (solo Italia) dal 2020; ransomware.live, GDELT e le testate solo da quando il workflow è attivo. Per questo l'app storico confronta i periodi **a parità di fonti** e segna sul grafico dove entra una fonte nuova.
 - **Date di pubblicazione, non di attacco.** Per HIBP è la data di inserimento nel catalogo; `attackDate` porta la data della violazione, quando nota.
 - **Rivendicazioni non verificate** (ransomware.live) e gravità stimata automaticamente.
-- **Licenze.** Dati Cyberwatch CC BY-NC 4.0 (uso non commerciale, con attribuzione); le altre fonti secondo le rispettive condizioni.
+- **Licenze.** Dati Cyberwatch CC BY-NC 4.0 (uso non commerciale, con attribuzione); ransomNews: dati liberi, citare la fonte (ransomnews.online); le altre fonti secondo le rispettive condizioni.

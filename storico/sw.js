@@ -3,7 +3,7 @@
  * Copyright (C) 2026 Pietro
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-const CACHE = 'yacin-storico-v1';
+const CACHE = 'yacin-storico-v2';
 const SHELL = ['./', './index.html', './app.js', './style.css', './manifest.webmanifest', '../countries.json', '../icons/icon.svg', '../icons/icon-192.png', '../icons/icon-512.png'];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js',

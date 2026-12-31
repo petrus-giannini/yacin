@@ -51,7 +51,7 @@ const cfg = Object.assign({}, Y.DEFAULTS, {
   proxy: '',               // dal runner niente proxy: le fonti sono raggiungibili direttamente
   lookbackDays: +env.YACIN_LOOKBACK_DAYS || 30
 });
-// le fonti con uno storico completo (HIBP, Cyberwatch) vengono lette per intero: l'archivio storico
+// le fonti con uno storico completo (HIBP, Cyberwatch, ransomNews) vengono lette per intero: l'archivio storico
 // le conserva tutte, quello dei 30 giorni le filtra in merge()
 const cfgAll = Object.assign({}, cfg, { lookbackDays: 36500 });
 
@@ -204,6 +204,7 @@ async function main() {
     ['ransomware.live', () => I.fetchRansomware(cfg)],
     ['Have I Been Pwned', () => I.fetchHibp(cfgAll)],
     ['Cyberwatch', () => I.fetchCyberwatch(cfgAll)],
+    ['ransomNews', () => I.fetchRansomnews(cfgAll)],
     ['GDELT', () => I.fetchGdelt({ json: true })],
     ...cfg.feeds.filter(f => f.on).map(f => [f.name, () => fetchFeedXml(f)])
   ];
@@ -226,7 +227,7 @@ async function main() {
   const dropped = list.length - incidents.length;
   const newOnes = added.filter(i => !(i.ai && i.ai.incident === false));
 
-  const sent = firstRun ? 0 : await ntfy(newOnes);
+  const sent = firstRun ? 0 : await ntfy(newOnes.filter(I.isFresh));
 
   // archivio storico permanente: tutto ciò che è stato raccolto, con le valutazioni più recenti
   let hist = null;
@@ -244,11 +245,16 @@ async function main() {
   const meta = {
     version: 1, generated: now, lookbackDays: cfg.lookbackDays, status,
     ai: ai.used ? ai.model + ' (' + ai.n + ' valutati' + (ai.errors ? ', ' + ai.errors + ' lotti in errore' : '') + ')' : null,
-    attribution: 'Dati: ransomware.live, Have I Been Pwned, GDELT, testate RSS, Cyberwatch di Casualtek (CC BY-NC 4.0).'
+    attribution: 'Dati: ransomware.live, Have I Been Pwned, GDELT, testate RSS, Cyberwatch di Casualtek (CC BY-NC 4.0), ransomNews (ransomnews.online).'
+  };
+  // ultime 72 ore per data o per prima raccolta: alcune fonti pubblicano con qualche giorno di ritardo
+  const isRecent = i => {
+    const h = hist && hist.byId.get(i.id);
+    return now - i.date < 72 * 3600e3 || (!!h && now - h.seen < 72 * 3600e3);
   };
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, 'incidents.json'), JSON.stringify(Object.assign({}, meta, { incidents })));
-  fs.writeFileSync(path.join(OUT, 'recent.json'), JSON.stringify(Object.assign({}, meta, { incidents: incidents.filter(i => now - i.date < 72 * 3600e3) })));
+  fs.writeFileSync(path.join(OUT, 'recent.json'), JSON.stringify(Object.assign({}, meta, { incidents: incidents.filter(isRecent) })));
   console.log(`archivio: ${incidents.length} incidenti · nuovi: ${newOnes.length} · scartati dall'AI: ${dropped} · ` +
     `AI: ${meta.ai || 'disattivata'} · ntfy: ${env.NTFY_TOPIC ? sent + ' notifiche' : 'disattivato'}${firstRun ? ' (primo avvio: nessun alert)' : ''}`);
 }

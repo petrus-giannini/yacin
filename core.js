@@ -34,6 +34,7 @@
       backend: true,
       cyberwatch: false,            // ~4 MB: diretto solo se richiesto, il backend lo include
       ransomware: true,
+      ransomnews: true,             // Italia, con provincia e regione
       hibp: true,
       gdelt: true,
       rss: true
@@ -271,7 +272,9 @@
       else if (inc.pwnCount >= 1e6) { s++; reasons.push('+1 oltre 1 milione di account'); }
     }
     if (inc.sensitiveData) { s++; reasons.push('+1 dati sensibili (password, finanziari, sanitari)'); }
-    const n = (inc.sources || []).length;
+    // le pagine di ransomNews valgono una fonte sola; il suo elenco stampa rimanda a un articolo già contato
+    const src = inc.sources || [], own = src.filter(x => x.name === 'ransomNews');
+    const n = src.length - own.length + (own.some(x => !/press\.html/.test(x.url)) || own.length === src.length ? Math.min(1, own.length) : 0);
     if (n >= 3) { s++; reasons.push('+1 riportato da ' + n + ' fonti'); }
     if (inc.unverified) { s--; reasons.push('−1 vittima non identificata / rivendicazione non verificata'); }
     s = Math.max(1, Math.min(5, s));
@@ -322,6 +325,7 @@
         sector,
         actor: v.group || '',
         victim,
+        site: v.domain || v.website || '',
         type: 'ransomware',
         unverified: redacted,
         sources: [{ name: 'ransomware.live', url: v.url || 'https://www.ransomware.live/' }]
@@ -490,7 +494,153 @@
     return cyberwatchToIncidents(d, cfg);
   }
 
-  // 6) Backend yacin: JSON prodotto da GitHub Actions (stessa origine della PWA)
+  // 6) ransomNews (progetto RedACT) — rivendicazioni contro organizzazioni italiane, con provincia e
+  //    regione, e incidenti riportati dalla stampa. JSON statici con CORS aperto (verificato), senza chiave.
+  //    Condizione d'uso: citare la fonte ransomNews.
+  const RANSOMNEWS_API = 'https://ransomnews.github.io/RedACT/api/v1/';
+  const RANSOMNEWS_WEB = 'https://ransomnews.github.io/RedACT/';
+  const REGIONS = ['Abruzzo', 'Basilicata', 'Calabria', 'Campania', 'Emilia-Romagna', 'Friuli-Venezia Giulia', 'Lazio', 'Liguria',
+    'Lombardia', 'Marche', 'Molise', 'Piemonte', 'Puglia', 'Sardegna', 'Sicilia', 'Toscana', 'Trentino-Alto Adige', 'Umbria', 'Valle d\'Aosta', 'Veneto'];
+  const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const REGION_KEY = new Map(REGIONS.map(r => [plain(r), r]));
+  // la fonte usa a volte il comune o una grafia diversa al posto del nome della provincia
+  const PROVINCE_FIX = { 'pesaro urbino': 'Pesaro e Urbino', pordedone: 'Pordenone', segrate: 'Milano', sassuolo: 'Modena', viareggio: 'Lucca', massa: 'Massa-Carrara' };
+  const unknown = s => !s || /^(sconosciut|n\/?d$|—|-)/i.test(s);
+  function normRegion(s) { s = stripHtml(s); return unknown(s) ? '' : REGION_KEY.get(plain(s)) || s; }
+  function normProvince(s) { s = stripHtml(s); return unknown(s) ? '' : PROVINCE_FIX[plain(s)] || s; }
+
+  // "gg/mm/aaaa" oppure "mm/aaaa" -> ms UTC (Date.parse leggerebbe mese/giorno)
+  function parseItDate(v) {
+    const m = String(v || '').trim().match(/^(?:(\d{1,2})\/)?(\d{1,2})\/(\d{4})$/);
+    if (!m) return null;
+    const d = +(m[1] || 1), mo = +m[2], t = Date.UTC(+m[3], mo - 1, d);
+    const x = new Date(t);
+    return x.getUTCMonth() === mo - 1 && x.getUTCDate() === d ? t : null; // scarta 31/02
+  }
+
+  function ransomnewsToIncidents(list, cfg) {
+    const since = Date.now() - cfg.lookbackDays * 864e5;
+    const out = [];
+    for (const r of list || []) {
+      const date = parseItDate(r.data);
+      if (!r.uid || !date || date < since) continue;
+      const victim = stripHtml(r.vittima) || 'Vittima non indicata';
+      const actor = stripHtml(r.gruppo), gb = +r.dati_gb || 0, note = stripHtml(r.note);
+      const url = RANSOMNEWS_WEB + '#' + (r.id || r.uid);
+      out.push(finalize({
+        id: 'rn-' + r.uid,
+        source: 'ransomnews',
+        title: victim + ' — rivendicato da ' + (actor || 'gruppo ignoto'),
+        summary: clip([gb ? 'Dati pubblicati: ' + gb.toLocaleString('it-IT') + ' GB.' : '', note ? 'Nota: ' + note : ''].filter(Boolean).join(' '), 600),
+        url, date, attackDate: null,
+        country: 'IT', countryHow: 'fonte',
+        province: normProvince(r.provincia), region: normRegion(r.regione),
+        sector: '', actor, victim,
+        site: stripHtml(r.link), dataGb: gb,
+        type: 'ransomware',
+        unverified: /\*|senza nome|^unknown/i.test(victim),
+        sources: [{ name: 'ransomNews', url }]
+      }));
+    }
+    return out;
+  }
+
+  function ransomnewsPressToIncidents(list, cfg) {
+    const since = Date.now() - cfg.lookbackDays * 864e5;
+    const out = [];
+    for (const r of list || []) {
+      const date = parseItDate(r.data), num = String(r.id || '').replace(/\D/g, '');
+      if (!num || !date || date < since) continue;
+      const victim = stripHtml(r.vittima) || 'Vittima non indicata';
+      const note = stripHtml(r.note), src = stripHtml(r.fonte);
+      const actor = ((note.match(/Attribuito a:\s*([^|]+)/i) || [])[1] || '').replace(/^[—–-]\s*$/, '').trim();
+      const confirmed = /Confermato:\s*S[IÌ]/i.test(note);
+      const link = /^https?:\/\//i.test(src) ? src : ''; // "fonte" può essere una comunicazione, non un indirizzo
+      const page = RANSOMNEWS_WEB + 'press.html##' + num;
+      const slug = link.replace(/^https?:\/\/[^/]+/i, '').replace(/[^a-z]+/gi, ' ');
+      out.push(finalize({
+        id: 'rnp-' + num,
+        source: 'ransomnews',
+        title: victim + ' — incidente informatico ' + (confirmed ? 'confermato' : 'non confermato'),
+        summary: clip([actor ? 'Attribuito a ' + actor + '.' : '', link ? '' : src].filter(Boolean).join(' '), 600),
+        url: link || page, date, attackDate: null,
+        country: 'IT', countryHow: 'fonte',
+        province: normProvince(r.provincia), region: normRegion(r.regione),
+        sector: '', actor, victim,
+        site: stripHtml(r.link), dataGb: 0,
+        type: actor ? 'ransomware' : detectType(slug),
+        confirmed, unverified: !confirmed,
+        sources: (link ? [{ name: link.split('/')[2].replace(/^www\./, ''), url: link }] : []).concat({ name: 'ransomNews', url: page })
+      }));
+    }
+    return out;
+  }
+
+  async function fetchRansomnews(cfg) {
+    const now = new Date(), files = [];
+    if (cfg.lookbackDays > 400) files.push('rivendicazioni.json');
+    else for (let y = new Date(now - cfg.lookbackDays * 864e5).getUTCFullYear(); y <= now.getUTCFullYear(); y++) files.push('anno/' + y + '.json');
+    const load = f => getJSON(RANSOMNEWS_API + f, 45000).then(d => {
+      if (!d || !Array.isArray(d.records)) throw new Error('formato inatteso');
+      return d.records;
+    });
+    // a inizio gennaio il file dell'anno nuovo può non esistere ancora
+    const claims = await Promise.all(files.map(f => load(f).catch(e => { if (files.length > 1 && e.message === 'HTTP 404') return null; throw e; })));
+    if (claims.every(c => !c)) throw new Error('HTTP 404');
+    return ransomnewsToIncidents(claims.flatMap(c => c || []), cfg).concat(ransomnewsPressToIncidents(await load('press.json'), cfg));
+  }
+
+  /* Stesso attacco visto da fonti diverse: ransomware.live e ransomNews seguono gli stessi leak site,
+     la sezione stampa di ransomNews riprende casi già rivendicati o già in Cyberwatch. */
+  const DAY = 864e5;
+  const claimKind = i => i.source === 'ransomware' ? 'rw' : i.source === 'cyberwatch' ? 'cw' :
+    i.source === 'ransomnews' ? (String(i.id).startsWith('rnp-') ? 'rnp' : 'rn') : null;
+  const PAIRS = { 'rn+rw': 10, 'rnp+rw': 45, 'rn+rnp': 45, 'cw+rnp': 45 }; // giorni di distanza ammessi
+  const groupKey = s => plain(s).replace(/ /g, '').replace(/0/g, 'o').replace(/4/g, 'a').replace(/1/g, 'i').replace(/ransomware$/, 'ransom');
+  const LEGAL = new Set('srl srls spa snc sas scarl scrl sca scpa soc coop cooperativa societa onlus aps ets ltd inc gmbh group gruppo holding italia italy italiana di del della dei delle degli de d l il lo la i gli le e the and'.split(' '));
+  const isDomain = s => /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(String(s || '').trim());
+  const siteBase = s => isDomain(s) ? s.trim().toLowerCase().replace(/\/.*$/, '').replace(/^www\./, '').replace(/\.[a-z]+$/, '') : '';
+  const KEYS = new WeakMap();
+  function claimKeys(i) {
+    let k = KEYS.get(i);
+    if (!k || k.v !== i.victim || k.w !== i.site) {
+      const v = String(i.victim || '').replace(/\([^)]*\)/g, ' ').replace(/\b([a-z])\.(?=[a-z]\b)/gi, '$1');
+      const words = isDomain(i.victim) ? [] : plain(v).split(' ').filter(w => w && !LEGAL.has(w));
+      k = { v: i.victim, w: i.site, words: new Set(words), joined: words.join(''), sites: [siteBase(i.site), siteBase(i.victim)].filter(x => x.length > 3) };
+      KEYS.set(i, k);
+    }
+    return k;
+  }
+  function sameClaim(a, b) {
+    const ka = claimKind(a), kb = claimKind(b);
+    const days = ka && kb && PAIRS[[ka, kb].sort().join('+')];
+    if (!days) return false;
+    if (a.country && b.country && a.country !== b.country) return false;
+    const gap = Math.min(...[a.date, a.attackDate].filter(Boolean).flatMap(x => [b.date, b.attackDate].filter(Boolean).map(y => Math.abs(x - y))));
+    if (!(gap <= days * DAY)) return false;
+    const ga = groupKey(a.actor), gb = groupKey(b.actor);
+    const sameGroup = !!ga && ga === gb;
+    if (ga && gb && !sameGroup) return false;                 // due gruppi, due rivendicazioni
+    if (days === 10 && !sameGroup) return false;
+    const x = claimKeys(a), y = claimKeys(b);
+    if (x.sites.some(s => y.sites.includes(s) || s === y.joined) || y.sites.some(s => s === x.joined)) return true;
+    const [small, big] = x.words.size <= y.words.size ? [x.words, y.words] : [y.words, x.words];
+    if (!small.size || ![...small].every(w => big.has(w))) return false;
+    // un nome contenuto nell'altro basta solo se è lo stesso gruppo o se le parole in comune sono almeno due
+    return small.size === big.size || small.size > 1 || (sameGroup && [...small][0].length > 3);
+  }
+  // aggiunge a un incidente ciò che sa un'altra fonte sullo stesso attacco, senza sovrascrivere
+  function enrichClaim(to, from) {
+    to.sources = mergeSources(to.sources, from.sources);
+    // un attacco può coprire più società con sedi diverse: vale la prima sede trovata, così il dato non oscilla
+    if (!to.region && !to.province) for (const k of ['province', 'region']) if (from[k]) to[k] = from[k];
+    for (const k of ['summary', 'sector', 'actor', 'site', 'dataGb']) if (!to[k] && from[k]) to[k] = from[k];
+    if (!to.country && from.country) { to.country = from.country; to.countryHow = from.countryHow; }
+    if (from.confirmed) { to.confirmed = true; to.unverified = false; }
+    return finalize(to);
+  }
+
+  // 7) Backend yacin: JSON prodotto da GitHub Actions (stessa origine della PWA)
   async function fetchBackend(cfg, full) {
     const base = cfg.backendUrl.endsWith('/') ? cfg.backendUrl : cfg.backendUrl + '/';
     const d = await getJSON(base + (full ? 'incidents.json' : 'recent.json') + '?t=' + Math.floor(Date.now() / 60000), 30000);
@@ -551,6 +701,7 @@
     const byId = new Map(existing.map(i => [i.id, i]));
     const since = Date.now() - cfg.lookbackDays * 864e5;
     const added = [];
+    const claims = existing.filter(claimKind);
     const newsPool = existing.filter(i => !i._b && (i.source === 'gdelt' || i.source === 'rss') && i.date > Date.now() - 3 * 864e5)
       .map(i => ({ i, t: tokens(i.title) }));
     for (const inc of incoming) {
@@ -567,6 +718,11 @@
         inc.firstSeen = prev.firstSeen;
         byId.set(inc.id, finalize(Object.assign(prev, inc, { reasons: null })));
         continue;
+      }
+      if (claimKind(inc)) { // stesso attacco già noto da un'altra fonte: si completa, non si duplica
+        const same = claims.find(c => sameClaim(c, inc));
+        if (same) { enrichClaim(same, inc); continue; }
+        claims.push(inc);
       }
       if (inc.source === 'gdelt' || inc.source === 'rss') {
         const t = tokens(inc.title);
@@ -630,6 +786,7 @@
       if (cfg.sources.ransomware) tasks.push(['ransomware.live', () => fetchRansomware(cfg)]);
       if (cfg.sources.hibp) tasks.push(['Have I Been Pwned', () => fetchHibp(cfg)]);
       if (cfg.sources.cyberwatch) tasks.push(['Cyberwatch', () => fetchCyberwatch(cfg)]);
+      if (cfg.sources.ransomnews) tasks.push(['ransomNews', () => fetchRansomnews(cfg)]);
       if (cfg.sources.rss) for (const f of cfg.feeds) if (f.on) tasks.push([f.name, () => fetchFeed(cfg, f)]);
       if (cfg.sources.gdelt && opts.jsonp !== false) tasks.push(['GDELT', () => fetchGdelt()]);
     }
@@ -647,7 +804,7 @@
     if (anyOk) await kvSet('lastRefresh', Date.now()); // nessuna fonte raggiunta: resta l'ora dell'ultimo aggiornamento riuscito
     if (firstRun && anyOk) await kvSet('initialized', true);
     // al primo avvio lo storico non genera alert
-    return { list, added: firstRun ? [] : added, status, cfg, direct: useDirect, anyOk };
+    return { list, added: firstRun ? [] : added.filter(isFresh), status, cfg, direct: useDirect, anyOk };
   }
 
   // Ricalcola tipo/paese/gravità con le regole della versione corrente (non tocca i dati del backend)
@@ -661,9 +818,12 @@
     return list;
   }
 
+  // ransomNews inserisce anche casi vecchi: entrano in elenco, ma non fanno scattare un alert
+  const isFresh = i => i.source !== 'ransomnews' || Date.now() - i.date < 7 * DAY;
+
   function alertText(inc) {
     const sev = SEVERITY[inc.severity];
-    const where = inc.country && COUNTRIES && COUNTRIES[inc.country] ? COUNTRIES[inc.country].it : 'Paese non indicato';
+    const where = inc.country && COUNTRIES && COUNTRIES[inc.country] ? COUNTRIES[inc.country].it + (inc.province ? ' (' + inc.province + ')' : '') : 'Paese non indicato';
     return {
       title: '[' + sev.short + '] ' + clip(inc.title, 90),
       body: TYPES[inc.type] + ' · ' + where + (inc.sector ? ' · ' + inc.sector : '')
@@ -671,12 +831,13 @@
   }
 
   G.YACIN = {
-    DEFAULTS, SEVERITY, TYPES, loadCountries, countries: () => COUNTRIES,
+    DEFAULTS, SEVERITY, TYPES, REGIONS, loadCountries, countries: () => COUNTRIES,
     refreshAll, kvGet, kvSet, getSettings, alertText, classify, finalize, clip, stripHtml, reclassify,
     // per il collector Node (scripts/collect.cjs)
     internals: {
       merge, parseDate, hash, countryFromText, getJSON,
-      fetchRansomware, fetchHibp, fetchGdelt, fetchCyberwatch,
+      fetchRansomware, fetchHibp, fetchGdelt, fetchCyberwatch, fetchRansomnews,
+      ransomnewsToIncidents, ransomnewsPressToIncidents, parseItDate, claimKind, sameClaim, enrichClaim, isFresh,
       feedItemsToIncidents, gdeltArticlesToIncidents, cyberwatchToIncidents, CYBERWATCH_URL
     }
   };
